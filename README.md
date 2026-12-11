@@ -1,0 +1,42 @@
+# payment-core
+
+Serviço backend em Java e Spring Boot para processamento de pagamentos, com foco em integridade transacional e rastreabilidade.
+
+## Stack atual
+
+- Java 21
+- Spring Boot 4.2.0 (Spring Web MVC)
+- Maven Wrapper (`./mvnw`)
+- JUnit 5 e MockMvc
+- SpringDoc OpenAPI 3.2.1 (Swagger UI)
+
+## Estrutura
+
+```text
+src/main/java/dev/pedrolucazx/payments/
+├── application/          # Casos de uso e serviços de aplicação, desacoplados de HTTP
+└── infrastructure/
+    └── web/              # Controladores REST e contratos de resposta
+```
+
+## Pré-requisitos
+
+- JDK 21
+
+## Como rodar e testar
+
+```bash
+# Executar testes
+./mvnw test
+
+# Subir aplicação localmente
+./mvnw spring-boot:run
+```
+
+## Endpoints disponíveis
+
+Com a aplicação rodando em `http://localhost:8080`:
+
+- `GET /health` — verificação de disponibilidade (`{"service":"payment-core","status":"UP"}`)
+- `GET /swagger-ui.html` — interface interativa do Swagger UI
+- `GET /v3/api-docs` — especificação OpenAPI em JSON
