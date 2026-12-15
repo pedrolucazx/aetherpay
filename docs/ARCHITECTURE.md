@@ -19,14 +19,44 @@ Spring Boot 4.2.0 Web MVC, Java 21, só `GET /health`. Pacotes `application/` e 
 | `infrastructure` | Config MyBatis/Kafka/Redis, idempotência, outbox publisher | RNFs |
 | `simulator` | Endpoints de caos, webhooks, mock SEFAZ | RF-15 |
 
-Pacote raiz `dev.pedrolucazx.aetherpay` (ADR 021). Dentro de cada módulo: `domain/`, `repository/` (mappers MyBatis), `service/` (spec §5.1).
+Pacote raiz `dev.pedrolucazx.aetherpay` (ADR 021). Três pilares trabalham juntos (ADR 004, 029):
+
+- **Monólito Modular:** deploy único, 6 módulos (`accounting`, `payment`, `settlement`, `fiscal`, `infrastructure`, `simulator`). Cada módulo de domínio é dono do próprio código e das próprias tabelas.
+- **DDD:**
+  - *Estratégico:* Bounded Contexts mapeados 1:1 para os 4 módulos de domínio, cada um com sua linguagem ubíqua (`docs/GLOSSARY.md`) e suas tabelas.
+  - *Tático:* Value Objects imutáveis (`Money` em `long` centavos), enums de máquina de estado e invariantes dentro de `<módulo>/domain/`.
+- **Clean Architecture pragmática:** os 4 anéis existem dentro de cada módulo, sem interfaces de boundary:
+
+| Anel | Onde | Conteúdo |
+|---|---|---|
+| Núcleo | `<módulo>/domain/` | Java puro: entidades, Value Objects, estados, regras |
+| Casos de uso | `<módulo>/service/` | Coordenação, `@Transactional`, lock ordenado `account_id ASC` |
+| Adaptadores | `<módulo>/web/`, `repository/`, `kafka/` | Entrada (controller, consumer) e saída (mapper MyBatis, produtor); `web/` e `kafka/` só existem quando o módulo expõe endpoint ou consome evento |
+| Drivers/frameworks | `infrastructure/` + libs | Só o transversal: `/health` (`infrastructure/web/`), filtro de idempotência, `@RestControllerAdvice` global, `OutboxPublisherJob`, configs MyBatis/Redis/Kafka |
+
+**Fluxo de execução em runtime** (borda → núcleo → borda):
+
+```text
+web/ | kafka/  →  service/  →  domain/  →  service/  →  repository/ (MySQL) | outbox
+```
+
+**Direção de dependência no código** (sempre para dentro):
+
+```text
+web/, kafka/, repository/  →  service/  →  domain/
+```
+
+`service/` chama `repository/` e usa `domain/`; `domain/` não conhece ninguém. O fluxo vai e volta, a dependência não.
 
 ### Regras de dependência
 
-- `domain/` não depende de Spring, MyBatis nem Kafka.
+- `domain/` não depende de Spring, MyBatis, Kafka, Redis, Servlet nem Jackson.
+- Dependência de código só para dentro: `web/`, `kafka/` e `repository/` dependem de `service/`/`domain/`, nunca o contrário.
 - Módulo não acessa o mapper/tabela de outro módulo; integra por serviço público do módulo ou por evento.
 - `fiscal` e `settlement` reagem a eventos; não são chamados de forma síncrona no caminho de autorização.
 - `simulator` nunca é dependência de módulo de domínio.
+- Endpoints e consumers de negócio vivem no próprio módulo; `infrastructure/` não importa módulo de domínio.
+- **Validação automática (ArchUnit, ADR 029):** as regras acima viram testes que rodam no `./mvnw test` (entram na Onda 1, sem subir Spring/Docker).
 
 ## Fluxo de autorização (síncrono)
 

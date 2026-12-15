@@ -238,6 +238,20 @@ Formato: contexto → decisão → alternativas → consequências. Decisão nov
 - **Mantidos (já são prática comum):** resto do parcelamento na 1ª parcela; estorno abatido das parcelas a receber antes de debitar o saldo do lojista (adquirentes descontam da agenda); reserva de autorização fora do ledger (saldo pendente separado do contábil); captura parcial continua fora de escopo por escolha de escopo, não por prática de mercado.
 - **Incertezas:** a regra "da última parcela para a primeira" e o resto na 1ª parcela não têm fonte oficial; são convenção. MDR devolvido varia por contrato de adquirente.
 
+## ADR 029 — Monólito Modular + DDD + Clean Architecture pragmática (com ArchUnit)
+
+- **Data:** 2026-12-15 · **Status:** aceita · **Refina:** ADR 004, ADR 021
+- **Contexto:** o ADR 004 citou só `domain/repository/service` e o bootstrap criou `infrastructure/web/HealthController`. Antes do spec-kit era preciso definir onde entram os adaptadores `web/` e `kafka/`, como DDD e Clean pragmática convivem com SQL explícito (MyBatis) e lock InnoDB, e como garantir os limites no build.
+- **Decisão:**
+  - Estrutura `<módulo>/{domain,service,repository,web,kafka}`. `web/` e `kafka/` existem quando o módulo expõe endpoint ou consome evento.
+  - `infrastructure/` fica restrito ao transversal: `/health`, filtro de idempotência, `@RestControllerAdvice` global, `OutboxPublisherJob` e configs.
+  - `domain/` em Java puro; `service/` direto, sem interfaces passa-prato (`InputBoundary`/`Presenter`).
+  - Fronteiras travadas com ArchUnit no `./mvnw test`.
+- **Alternativas:**
+  - Clean ortodoxa com interfaces/presenters e repository genérico (descartada: esconde o `SELECT ... FOR UPDATE` e a ordem de lock que o domínio exige).
+  - Centralizar todos os controllers/consumers em `infrastructure/web` e `infrastructure/kafka` (descartada: acopla `infrastructure` a todos os domínios e dificulta extrair um módulo assíncrono como `fiscal`).
+- **Consequências:** na Onda 1, além do rename para `dev.pedrolucazx.aetherpay`, endpoints e consumers de negócio nascem dentro dos seus módulos e entra a suíte ArchUnit.
+
 ## Pendentes
 
 - Formato do corpo de erro (Problem Details?): decidir na primeira feature que retornar erro.

@@ -474,7 +474,7 @@ dev.pedrolucazx.aetherpay
 └── simulator       # caos, webhooks, mock SEFAZ/SPI/bandeira
 ```
 
-Cada módulo de domínio: `domain/`, `repository/` (mappers MyBatis), `service/`.
+Cada módulo de domínio: `domain/` (Java puro), `service/` (casos de uso e coordenação transacional), `repository/` (mappers MyBatis) e, quando aplicável, adaptadores `web/` e `kafka/` dentro do próprio módulo. `infrastructure/` fica restrito ao transversal: `/health`, idempotência HTTP, `@RestControllerAdvice` e `OutboxPublisherJob`. Fronteiras travadas por ArchUnit (ADR 029).
 
 ### 5.2 MyBatis (SQL explícito)
 

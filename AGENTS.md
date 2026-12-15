@@ -37,6 +37,9 @@ Documentos de engenharia derivados:
 | Como escrever código | `docs/CODE_STYLE.md` |
 | Como provar que funciona | `docs/TESTING.md` |
 | Por que foi decidido assim | `docs/DECISIONS.md` |
+| Visão gráfica (módulos, Kafka, estados, sequências, ER, ledger) | `docs/DIAGRAMS.md` |
+| Cenários de aceite por caso de uso | `docs/SCENARIOS.md` |
+| Termos de domínio PT ↔ EN/código | `docs/GLOSSARY.md` |
 
 ## Grafo de conhecimento (graphify)
 
@@ -56,6 +59,8 @@ Se `graphify-out/graph.json` existir (local, fora do git), use-o antes de busca 
 10. **Fiscal nunca bloqueia pagamento.** Falha da SEFAZ não reverte nem atrasa a transação financeira.
 11. Segredo só em variável de ambiente; nunca logar segredo, token ou payload fiscal completo.
 12. Implementação = código + teste. Nenhuma dependência nova no `pom.xml` sem justificar no PR.
+13. **Isolamento de domínio e dependência para dentro (Clean Architecture pragmática):** `<módulo>/domain/` é 100% Java puro (zero imports de Spring, MyBatis, Kafka, Redis, Servlet ou Jackson). O fluxo de execução entra pela borda (`web/`, `kafka/`) → `service/` → `domain/` e volta, mas as dependências de código apontam só para dentro. Não criar interfaces passa-prato (`InputBoundary`, `OutputBoundary`, `Presenter`) nem DTOs duplicados quando `<módulo>/service/` já coordena o fluxo.
+14. **Fronteiras de monólito modular (travadas por ArchUnit):** cada módulo (`accounting`, `payment`, `settlement`, `fiscal`) encapsula seus próprios `domain/`, `service/`, `repository/` e adaptadores `web/` e `kafka/` quando aplicável. Um módulo nunca importa `repository/` ou tipos internos de outro módulo; integra só por serviço público de módulo ou evento (`transactional_outbox` + Kafka). `simulator` nunca é dependência de domínio.
 
 ## Comandos
 
@@ -70,12 +75,12 @@ Sem linter/formatter configurado ainda; sem Docker Compose ainda (entra na Onda 
 ## Fluxo de trabalho
 
 1. Ler a seção relevante da spec e os docs derivados.
-2. Feature = `specs/00X-nome/` via spec-kit (`/speckit-specify` → `/speckit-plan` → `/speckit-tasks`).
-   - A spec da feature **cita os RF-xx e as seções da spec** que implementa.
+2. **1 Feature Issue (fatia vertical) = 1 ciclo spec-kit (`specs/00X-nome/`):** `/speckit-specify` → `/speckit-clarify` → `/speckit-plan` → `/speckit-tasks`. Evite abrir spec-kit para sub-tasks triviais antes do `plan`; decomponha tasks no `tasks.md` e use sub-issues só se precisar detalhar execução.
+   - A spec da feature **cita os RF-xx, a Issue do GitHub e as seções da spec** que implementa.
    - Conflitos de `docs/PRD.md` que tocam a feature são resolvidos **antes** do plano, e a resolução vira ADR.
-3. Implementar a menor mudança correta, com teste.
-4. `./mvnw test` e revisar o próprio diff.
-5. Atualizar os docs afetados (tabela abaixo).
+3. Implementar com `/speckit-implement` + skill `tdd-gate` (menor mudança correta, RED antes do código, `review.md` junto à spec).
+4. `./mvnw test` e revisar o próprio diff (skills recomendadas: `adr-compliance-checker`, `code-reviewer`, `security-review`, `database-optimizer`). Não usar `/speckit-taskstoissues` (deprecated) nem skills de PostgreSQL/Linear/Enableurs.
+5. Atualizar os docs afetados (tabela abaixo) e, no GitHub (conta Free, repo público), manter CI enxuto no Actions (ver `docs/TESTING.md`) com CodeRabbit Free + CodeQL no PR.
 
 ## Quando atualizar cada documento
 

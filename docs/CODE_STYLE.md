@@ -10,6 +10,13 @@ Convenções do código atual + as obrigatórias da spec. Sem formatter/linter c
 - Sem abstração especulativa: nada de interface com uma implementação, factory para um produto, config para valor fixo.
 - Reusar antes de criar.
 
+## Camadas e pacotes
+
+- `<módulo>/domain/` não importa framework (Spring, MyBatis, Kafka, Jackson, Servlet).
+- `<módulo>/web/` recebe DTO `record` e delega fino ao `<módulo>/service/`; sem regra de negócio no controller.
+- `<módulo>/service/` coordena `@Transactional` e locks, chamando `domain/` e `repository/`. Sem interface de boundary especulativa (`InputBoundary`, `Presenter`), na linha do bullet de uma implementação só.
+- Controller/consumer de negócio fica no próprio módulo; `infrastructure/` só tem o transversal (ADR 029).
+
 ## Dinheiro
 
 - `long` em centavos, nome com sufixo `Cents` (`amountCents`, `refundedAmountCents`), espelhando as colunas `*_cents`.

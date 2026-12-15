@@ -18,6 +18,7 @@ Critério de sucesso do PRD §3: **0 lançamentos duplicados, 0 saldos negativos
 | Fatia web | `@WebMvcTest` + `MockMvc` | Contrato HTTP, validação, mapeamento de erro (já existe: `HealthControllerWebTest`) |
 | Integração | `@SpringBootTest` + **Testcontainers** (MySQL 8, Redis, Kafka) | Mappers MyBatis, locks, outbox, consumidores. Nunca H2 nem mock de mapper: lock e isolamento do InnoDB precisam do banco real |
 | Concorrência | N threads com `ExecutorService` + `CountDownLatch` sobre o mesmo saldo/transação | Dupla autorização, estornos paralelos, deadlock por ordem de lock |
+| Arquitetura (ArchUnit) | Regras de importação sobre as classes compiladas, no `./mvnw test`, sem Spring nem Docker | `<módulo>/domain/` sem framework; sem import cross-module de `repository/` ou internals; `simulator/` fora do domínio (ADR 029) |
 | Carga | JMeter ou Gatling (Onda 4) | Integridade sob estresse |
 
 ## Testes obrigatórios por tema
@@ -40,5 +41,12 @@ Critério de sucesso do PRD §3: **0 lançamentos duplicados, 0 saldos negativos
 
 - `./mvnw test` passa
 - Critérios de aceite cobertos
+- Testes de arquitetura (ArchUnit) passam: isolamento de `<módulo>/domain/`, nenhum import cross-module entre `repository/`/internals e nenhum import de `simulator/`
 - Feature que mexe em dinheiro tem teste de invariante de ledger e de concorrência
 - Nenhum teste desabilitado sem justificativa no PR
+
+## CI (GitHub Actions — conta Free)
+
+- `pedrolucazx/aetherpay` é **público**: runners Linux padrão (`ubuntu-latest`) têm minutos ilimitados no GitHub Actions, além de **CodeQL**, **Dependabot**, **Branch Protection** e **CodeRabbit Free** sem custo.
+- O limite mensal de **500 MB de storage** (Artifacts/Packages) segue ativo na conta Free: não subir relatórios/artifacts pesados a cada push e manter cache Maven enxuto.
+- Caso o repositório passe a privado no futuro, a cota passa a **2.000 min/mês** com arredondamento por minuto inteiro por job Linux (1x): separar workflow rápido (`./mvnw test` unitário + ArchUnit) do workflow com Testcontainers.
