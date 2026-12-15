@@ -13,7 +13,7 @@ class HealthControllerTest {
 
 		HealthResponse resposta = controller.health();
 
-		assertEquals("payment-core", resposta.service());
+		assertEquals("aetherpay", resposta.service());
 		assertEquals("UP", resposta.status());
 	}
 }

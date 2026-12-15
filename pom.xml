@@ -9,7 +9,7 @@
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>dev.pedrolucazx</groupId>
-	<artifactId>payment-core</artifactId>
+	<artifactId>aetherpay</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
 	<name/>
 	<description/>

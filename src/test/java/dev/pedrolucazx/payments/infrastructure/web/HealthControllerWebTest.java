@@ -22,7 +22,7 @@ class HealthControllerWebTest {
 	void getHealthRetorna200ComJson() throws Exception {
 		mockMvc.perform(get("/health"))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.service").value("payment-core"))
+				.andExpect(jsonPath("$.service").value("aetherpay"))
 				.andExpect(jsonPath("$.status").value("UP"));
 	}
 }
