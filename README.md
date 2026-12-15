@@ -1,6 +1,6 @@
-# payment-core
+# aetherpay
 
-Serviço backend em Java e Spring Boot para processamento de pagamentos, com foco em integridade transacional e rastreabilidade.
+**AetherPay** — motor backend de pagamentos, ledger contábil, disputas, split e ciclo fiscal assíncrono (laboratório de engenharia, sem frontend). Requisitos em `docs/requirements/`, regras para agentes em `AGENTS.md`.
 
 ## Stack atual
 
@@ -37,6 +37,11 @@ src/main/java/dev/pedrolucazx/payments/
 
 Com a aplicação rodando em `http://localhost:8080`:
 
-- `GET /health` — verificação de disponibilidade (`{"service":"payment-core","status":"UP"}`)
+- `GET /health` — verificação de disponibilidade (`{"service":"aetherpay","status":"UP"}`)
 - `GET /swagger-ui.html` — interface interativa do Swagger UI
 - `GET /v3/api-docs` — especificação OpenAPI em JSON
+
+## Documentação
+
+- `AGENTS.md` — regras para agentes de IA e fonte de verdade
+- `docs/` — PRD, arquitetura, API, segurança, estilo, testes e decisões (ADR)
