@@ -45,3 +45,9 @@ Com a aplicação rodando em `http://localhost:8080`:
 
 - `AGENTS.md` — regras para agentes de IA e fonte de verdade
 - `docs/` — PRD, arquitetura, API, segurança, estilo, testes e decisões (ADR)
+
+### Produto
+
+- [`docs/DIAGRAMS.md`](docs/DIAGRAMS.md) — diagramas Mermaid: módulos, Kafka, máquinas de estado, sequências, ER e ledger
+- [`docs/SCENARIOS.md`](docs/SCENARIOS.md) — cenários de aceite Dado/Quando/Então dos 7 casos de uso
+- [`docs/GLOSSARY.md`](docs/GLOSSARY.md) — glossário PT ↔ EN/código
