@@ -75,12 +75,11 @@ Sem linter/formatter configurado ainda; sem Docker Compose ainda (entra na Onda 
 ## Fluxo de trabalho
 
 1. Ler a seção relevante da spec e os docs derivados.
-2. **1 Feature Issue (fatia vertical) = 1 ciclo spec-kit (`specs/00X-nome/`):** `/speckit-specify` → `/speckit-clarify` → `/speckit-plan` → `/speckit-tasks`. Evite abrir spec-kit para sub-tasks triviais antes do `plan`; decomponha tasks no `tasks.md` e use sub-issues só se precisar detalhar execução.
-   - A spec da feature **cita os RF-xx, a Issue do GitHub e as seções da spec** que implementa.
+2. **1 Feature Issue (fatia vertical ≤ 1 dia/sessão) = 1 ciclo spec-kit (`specs/00X-nome/`) = 1 PR:** `/speckit-specify` → `/speckit-clarify` → `/speckit-plan` → `/speckit-tasks`. Nunca abrir spec-kit para sub-tasks avulsas, nem juntar decisão arquitetural em aberto com implementação na mesma Issue (decisão pendente vira ADR antes do código). Toda Feature Issue explicita: RF/ADR/spec, escopo/não-escopo, risco e **qual o menor teste que falha** antes da feature.
    - Conflitos de `docs/PRD.md` que tocam a feature são resolvidos **antes** do plano, e a resolução vira ADR.
-3. Implementar com `/speckit-implement` + skill `tdd-gate` (menor mudança correta, RED antes do código, `review.md` junto à spec).
-4. `./mvnw test` e revisar o próprio diff (skills recomendadas: `adr-compliance-checker`, `code-reviewer`, `security-review`, `database-optimizer`). Não usar `/speckit-taskstoissues` (deprecated) nem skills de PostgreSQL/Linear/Enableurs.
-5. Atualizar os docs afetados (tabela abaixo) e, no GitHub (conta Free, repo público), manter CI enxuto no Actions (ver `docs/TESTING.md`) com CodeRabbit Free + CodeQL no PR.
+3. Implementar com commits locais pequenos (`/speckit-implement` + `tdd-gate`, RED antes do código, `review.md` junto à spec) **sem dar `git push` parcial durante o desenvolvimento**.
+4. **Gate local antes de abrir/atualizar PR (1 PR = 1 passada no Actions):** rodar `./mvnw verify`, review independente local (`adr-compliance-checker`, `code-reviewer`, `security-review`, `database-optimizer`) e revisão humana em risco Crítico. Só fazer `git push` após tudo verde localmente, para evitar volta de PR e queima de CI. Não usar `/speckit-taskstoissues` (deprecated) nem skills de PostgreSQL/Linear/Enableurs.
+5. Atualizar os docs afetados (tabela abaixo) e manter CI enxuto conforme `docs/TESTING.md`.
 
 ## Quando atualizar cada documento
 

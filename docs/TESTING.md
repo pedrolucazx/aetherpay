@@ -45,8 +45,12 @@ Critério de sucesso do PRD §3: **0 lançamentos duplicados, 0 saldos negativos
 - Feature que mexe em dinheiro tem teste de invariante de ledger e de concorrência
 - Nenhum teste desabilitado sem justificativa no PR
 
-## CI (GitHub Actions — conta Free)
+## CI (GitHub Actions — conta Free, sem desperdício)
 
 - `pedrolucazx/aetherpay` é **público**: runners Linux padrão (`ubuntu-latest`) têm minutos ilimitados no GitHub Actions, além de **CodeQL**, **Dependabot**, **Branch Protection** e **CodeRabbit Free** sem custo.
-- O limite mensal de **500 MB de storage** (Artifacts/Packages) segue ativo na conta Free: não subir relatórios/artifacts pesados a cada push e manter cache Maven enxuto.
-- Caso o repositório passe a privado no futuro, a cota passa a **2.000 min/mês** com arredondamento por minuto inteiro por job Linux (1x): separar workflow rápido (`./mvnw test` unitário + ArchUnit) do workflow com Testcontainers.
+- O limite mensal de **500 MB de storage** (Artifacts/Packages) segue ativo na conta Free: não subir relatórios/artifacts pesados a cada push e usar apenas cache enxuto do Maven (`actions/cache` em `~/.m2/repository`).
+- **Regras obrigatórias do workflow (a criar na Onda 1, evitando o desperdício visto no `aprova`):**
+  - `concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }` para cancelar runs obsoletos imediatamente.
+  - Disparar **apenas em `pull_request` (alvo `main`) + `workflow_dispatch`**: não disparar `push` em branches de feature (o dev commita quantas vezes quiser localmente e só dispara CI no `git push` para o PR) e não rerodar CI no merge se o PR já validou o head.
+  - `paths-ignore: ['docs/**', 'specs/**', '*.md']` para que commits de documentação/planejamento não iniciem Maven nem Docker.
+  - Separar job rápido (`./mvnw test` unitário + ArchUnit, ~1 min) do job de integração (`Testcontainers` / `./mvnw verify`), mantendo tudo validado localmente **antes** de abrir o PR para mirar em **1 run verde por PR** (mesmo se o repo passar a privado no futuro sob teto de `2.000 min/mês` com arredondamento por minuto inteiro por job).
