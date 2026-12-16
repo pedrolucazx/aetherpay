@@ -48,6 +48,7 @@ Critério de sucesso do PRD §3: **0 lançamentos duplicados, 0 saldos negativos
 ## CI (GitHub Actions — conta Free, sem desperdício)
 
 - `pedrolucazx/aetherpay` é **público**: runners Linux padrão (`ubuntu-latest`) têm minutos ilimitados no GitHub Actions, além de **CodeQL**, **Dependabot**, **Branch Protection** e **CodeRabbit Free** sem custo.
+- **Revisão automática no PR (configurada em 2026-12-16):** CodeQL *default setup* (`java-kotlin`, suíte padrão, ligado nas configurações do repo); CodeRabbit Free (`.coderabbit.yaml`: perfil `chill`, só bug/segurança/regras do `AGENTS.md`, sem comentário de estilo) como revisor de outra família de modelo, complementar ao review local e **não** gate; Dependabot semanal para Maven e GitHub Actions (`.github/dependabot.yml`), com actions fixadas por SHA.
 - O limite mensal de **500 MB de storage** (Artifacts/Packages) segue ativo na conta Free: não subir relatórios/artifacts pesados a cada push e usar apenas cache enxuto do Maven (`actions/cache` em `~/.m2/repository`).
 - **Regras obrigatórias do workflow (a criar na Onda 1, evitando o desperdício visto no `aprova`):**
   - `concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }` para cancelar runs obsoletos imediatamente.

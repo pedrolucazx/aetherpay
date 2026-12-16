@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Revisor de outra família de modelo no PR. Complementa (não substitui) o review local;
+# não é gate: o gate é CI verde + aprovação do Pedro.
+language: pt-BR
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  sequence_diagrams: false
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "!target/**"
+    - "!graphify-out/**"
+    - "!design/**"
+    - "!specs/**/checklists/**"
+  path_instructions:
+    - path: "**/*.java"
+      instructions: |
+        Não comente estilo, nomes nem formatação. Aponte só bug, falha silenciosa, risco de concorrência ou segurança e violação das regras do AGENTS.md:
+        dinheiro sempre `long` em centavos (nunca float/double/BigDecimal); nenhum I/O externo (HTTP/Kafka) dentro de `@Transactional`;
+        mudança de estado + evento no mesmo commit via transactional_outbox (nunca publicar no Kafka direto do caso de uso);
+        locks de várias contas em ordem `account_id ASC`; transição de estado só pelas máquinas da spec §2; mutação idempotente.
+    - path: "src/main/java/**/domain/**"
+      instructions: "`domain/` é Java puro: zero imports de Spring, MyBatis, Kafka, Redis, Servlet ou Jackson (AGENTS.md regra 13)."
+    - path: "src/main/**/*Mapper*"
+      instructions: "MyBatis com SQL explícito, só `#{}` (nunca `${}`). `ledger_entries` é append-only: qualquer UPDATE/DELETE nela é bug crítico. Query de lock termina em `FOR UPDATE`."
+    - path: "src/main/resources/db/migration/**"
+      instructions: "Valores monetários em BIGINT `*_cents`. Migration aplicada nunca é editada; correção é nova migration."
+    - path: "compose.yaml"
+      instructions: "Segredo só via variável de ambiente; portas publicadas só em 127.0.0.1; MySQL com innodb_lock_wait_timeout=3."
+    - path: ".github/workflows/**"
+      instructions: "Actions fixadas por SHA; permissions mínimas; sem secrets em logs; gatilhos só pull_request para main e workflow_dispatch."
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - "docs/CODE_STYLE.md"
+      - "docs/SECURITY.md"
+chat:
+  auto_reply: true
