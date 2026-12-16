@@ -45,6 +45,11 @@ class ArchitectureRulesFixturesTest {
 	}
 
 	@Test
+	void a2_fails_when_web_bypasses_service_to_repository() {
+		assertRuleFails("a2b", "A2", ArchitectureRules::a2);
+	}
+
+	@Test
 	void a3_fails_when_module_uses_internals_of_another_module() {
 		assertRuleFails("a3", "A3", ArchitectureRules::a3);
 	}
