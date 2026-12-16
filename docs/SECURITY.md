@@ -1,0 +1,46 @@
+# Segurança
+
+Laboratório sem dinheiro real e sem dados reais de cartão: todo instrumento de pagamento é simulado e não há PAN/CVV no escopo (spec §1.1). O que precisa de proteção é a **integridade** (ledger, saldos, idempotência) e o que for exposto em rede quando hospedado.
+
+## Integridade (prioridade máxima)
+
+Regras inegociáveis 1–8 do `AGENTS.md`. Ataque relevante aqui é replay e corrida: dupla autorização, evento duplicado, estorno acima do capturado (RF-07).
+
+## Endpoints de simulação
+
+`/simulators/v1/*` injeta falhas e força estados. **Nunca** expostos em ambiente hospedado sem proteção.
+
+- Decidido (ADR 020): só registrados com o profile `chaos` (`@Profile("chaos")`). Deploy hospedado não ativa esse profile.
+
+## Dados armazenados
+
+| Dado | Regra |
+|---|---|
+| `fiscal_documents.payload_request_xml` / `payload_response_xml` | Não logar o XML completo; logar só id, status e código de retorno |
+| `transactions.metadata_json` | Não colocar segredo nem dado pessoal real |
+| `disputes.description`, `dispute_evidences.content` | Texto livre: tratar como dado do usuário, nunca interpolar em SQL (MyBatis com `#{}` sempre, nunca `${}`) |
+
+## Segredos
+
+- Credenciais de MySQL, Redis e Kafka só via variável de ambiente (`${VAR}` no properties); `.env` fora do git.
+- Nunca em `application.properties` versionado nem no `docker-compose.yml` com valor real.
+
+## SQL
+
+- MyBatis: só `#{param}`. `${}` (substituição literal) é proibido, salvo identificador fixo validado por whitelist.
+
+## Logs
+
+Logar: id da transação, transição de estado, código de erro, eventos de outbox/DLQ.
+Nunca logar: segredos, payload fiscal completo, `metadata_json` inteiro.
+
+## Autenticação
+
+Não especificada nos requisitos (atores são simulados). Em aberto para quando houver hospedagem pública.
+
+## Checklist por PR
+
+- [ ] Nenhum segredo no diff
+- [ ] Nenhum `${}` novo em mapper MyBatis
+- [ ] Valores em `long` centavos
+- [ ] Nenhum endpoint de simulador acessível fora do profile previsto

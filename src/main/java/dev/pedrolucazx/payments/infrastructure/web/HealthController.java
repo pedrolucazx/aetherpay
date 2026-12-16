@@ -17,6 +17,6 @@ public class HealthController {
 	@GetMapping("/health")
 	@Operation(summary = "Verifica o status do serviço")
 	public HealthResponse health() {
-		return new HealthResponse("payment-core", healthService.health());
+		return new HealthResponse("aetherpay", healthService.health());
 	}
 }
