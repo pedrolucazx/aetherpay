@@ -1,6 +1,6 @@
-package dev.pedrolucazx.payments.infrastructure.web;
+package dev.pedrolucazx.aetherpay.infrastructure.web;
 
-import dev.pedrolucazx.payments.application.HealthService;
+import dev.pedrolucazx.aetherpay.infrastructure.service.HealthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.GetMapping;

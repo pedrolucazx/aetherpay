@@ -1,6 +1,6 @@
-package dev.pedrolucazx.payments.infrastructure.web;
+package dev.pedrolucazx.aetherpay.infrastructure.web;
 
-import dev.pedrolucazx.payments.application.HealthService;
+import dev.pedrolucazx.aetherpay.infrastructure.service.HealthService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;

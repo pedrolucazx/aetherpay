@@ -1,4 +1,4 @@
-package dev.pedrolucazx.payments.application;
+package dev.pedrolucazx.aetherpay.infrastructure.service;
 
 import org.springframework.stereotype.Service;
 

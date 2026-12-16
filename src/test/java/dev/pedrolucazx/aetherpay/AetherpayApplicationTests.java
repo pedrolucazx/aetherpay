@@ -1,4 +1,4 @@
-package dev.pedrolucazx.payments;
+package dev.pedrolucazx.aetherpay;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
