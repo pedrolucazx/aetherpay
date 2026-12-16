@@ -96,7 +96,7 @@ Desvio de nome: a issue cita `docker-compose.yml`; o arquivo é `compose.yaml` (
 
 ## Achados da revisão independente
 
-Corrigidos em 2026-12-16 (commits locais, sem push). SF-6 (fixar actions por SHA) **adiado** até existir Dependabot para manter os SHAs atualizados.
+Corrigidos em 2026-12-16 (commits locais, sem push). SF-6 (fixar actions por SHA) **corrigido**: checkout v4.4.0 e setup-java v4.9.1 fixados por SHA; Dependabot (PR de tooling de review) mantém atualizado. Antes: adiado até existir Dependabot para manter os SHAs atualizados.
 
 | ID | Correção | Teste que prova |
 |---|---|---|
