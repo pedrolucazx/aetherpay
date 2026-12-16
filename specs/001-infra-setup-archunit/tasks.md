@@ -97,7 +97,7 @@
 - [x] T026 [P] Atualizar `docs/ARCHITECTURE.md` (estado atual: `HealthService` em `infrastructure/service/`, `application/` removido) (FR-016). `docs/TESTING.md` já prevê 2 jobs: só ajustar se o YAML final divergir.
 - [x] T027 [P] Registrar ADR 030 em `docs/DECISIONS.md` com as decisões de 2026-12-16 (perfis compose = mesmos serviços; `web`/`kafka` → `domain` do próprio módulo; `domain` cruzado bloqueado até ADR de shared kernel; `service` → `repository` concreto) e remover o item de `docs/PRD.md` se existir (AGENTS.md: conflito resolvido vira ADR).
 - [x] T028 Rodar o `quickstart.md` passos 1–4 e marcar cada critério de aceite da issue #1 com evidência em `review.md` (SC-006).
-- [ ] T029 Gate local: `./mvnw verify` verde; depois reviews independentes por agentes que não escreveram o código: `adr-compliance-checker`, `code-reviewer`, `security-review` (compose/CI), `pr-test-analyzer`, `silent-failure-hunter`, e review de integração (risco Alto) com reviewer de tier diferente do implementador; consult do tier forte antes de declarar pronto. Corrigir achados, `/graphify . --update`. **Só então** `git push`.
+- [x] T029 Gate local: `./mvnw verify` verde; depois reviews independentes por agentes que não escreveram o código: `adr-compliance-checker`, `code-reviewer`, `security-review` (compose/CI), `pr-test-analyzer`, `silent-failure-hunter`, e review de integração (risco Alto) com reviewer de tier diferente do implementador; consult do tier forte antes de declarar pronto. Corrigir achados, `/graphify . --update`. **Só então** `git push`.
 
 ---
 

@@ -53,6 +53,7 @@ web/, kafka/  →  service/  →  repository/  →  domain/
 
 - `domain/` não depende de Spring, MyBatis, Kafka, Redis, Servlet nem Jackson.
 - Dependência de código só para dentro: `web/` e `kafka/` dependem de `service/`; `service/` usa os Mappers concretos de `repository/` (sem porta/interface, ADR 029); `repository/` depende só de `domain/`. Nunca o contrário.
+- Classe de módulo de negócio só existe dentro de `{domain,service,repository,web,kafka}`; `infrastructure` é isento (ADR 030).
 - Módulo não acessa o mapper/tabela de outro módulo; integra por serviço público do módulo ou por evento.
 - `fiscal` e `settlement` reagem a eventos; não são chamados de forma síncrona no caminho de autorização.
 - `simulator` nunca é dependência de módulo de domínio.

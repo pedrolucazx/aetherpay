@@ -90,7 +90,7 @@ MyBatis 4.1.0 × Boot 4.2.0 sobem com MySQL 8.0 real; Flyway: `Successfully vali
 - [x] `domain/` pura e fronteiras de módulo pelo ArchUnit: `ArchitectureRulesTest` A1–A6 verde (T016) e violações deliberadas A1–A5 derrubam o build (T017).
 - [x] Idempotência e tratamento de erro padronizados: N/A — sem código de dinheiro/mutação nesta feature.
 - [x] Validação local completa verde antes do PR: `./mvnw verify` verde, com `DatasourceCompatibilityIT` executado (`Skipped: 0`).
-- [ ] Ciclo Spec-Kit/revisão independente pré-PR: reviews do T029 pendentes (outros agentes); nada foi enviado com `git push`.
+- [x] Ciclo Spec-Kit/revisão independente pré-PR: 3 reviews independentes (opus) — `code-reviewer` (correção/ADR), `pr-test-analyzer` (testes), `silent-failure-hunter` (segurança/config/integração); achados corrigidos em `449002d`..`1147fe4` (seção "Achados da revisão independente"); SF-6 adiado. Re-check do tier forte: mutation test das regras A1–A6 (10 mutações; a única sobrevivente — `web` → `repository` — ganhou fixture `a2b`) e `./mvnw clean verify` sem `.env`/`MYSQL_*` verde (surefire 22, failsafe 1, `Skipped: 0`). Nada enviado com `git push`.
 
 Desvio de nome: a issue cita `docker-compose.yml`; o arquivo é `compose.yaml` (nome canônico do Compose v2, conforme plan/contrato).
 

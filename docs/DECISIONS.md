@@ -259,6 +259,7 @@ Formato: contexto → decisão → alternativas → consequências. Decisão nov
   - **Compose:** `dev`, `test` e `chaos` selecionam os mesmos três serviços (`mysql`, `redis`, `kafka`), sem serviços duplicados nem portas por perfil. Testes automatizados com banco usam Testcontainers. Toxiproxy e simuladores entram no `chaos` em feature própria, com ADR.
   - **Dependências:** `web/` e `kafka/` podem usar o `domain/` do próprio módulo. `domain/` de outro módulo é bloqueado; um shared kernel só existe por ADR. A superfície pública entre módulos é `<módulo>/service/`.
   - **`service/` → `repository/`:** `service/` usa os Mappers concretos de `repository/` (sem porta, ADR 029); `repository/` depende só de `domain/`.
+  - **Camadas fechadas:** toda classe de módulo de negócio (`payment`, `accounting`, `settlement`, `fiscal`, `simulator`) vive em `{domain,service,repository,web,kafka}`; pacote extra (ex.: `config/`, `dto/`, fachada na raiz do módulo) é erro de build. `infrastructure` é isento.
   - **CI:** dois jobs sequenciais, `test` (`./mvnw test`, sem Docker) e `integration` (`needs: test`, `./mvnw verify`), em `pull_request` para `main` e `workflow_dispatch`.
 - **Consequências:** a suíte ArchUnit (A1–A6) codifica essas regras. Subir `chaos` hoje equivale a `dev`.
 
