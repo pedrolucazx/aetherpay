@@ -4,7 +4,7 @@ Alvo definido em `requirements/03-spec.md` §5. Esta página resume o alvo e reg
 
 ## Estado atual (2026-12-15)
 
-Spring Boot 4.2.0 Web MVC, Java 21, só `GET /health`. Pacotes `application/` e `infrastructure/web/` (camadas, anterior à spec). Sem banco, Redis, Kafka ou Docker Compose.
+Spring Boot 4.2.0 Web MVC, Java 21, só `GET /health`, sob o pacote raiz `dev.pedrolucazx.aetherpay`: `infrastructure/web/` (`HealthController`, `HealthResponse`) e `infrastructure/service/` (`HealthService`); `application/` deixou de existir. Fronteiras travadas por ArchUnit (`ArchitectureRulesTest`). MyBatis, Flyway e MySQL configurados (sem migrations nem mappers ainda); `compose.yaml` sobe MySQL, Redis e Kafka (perfis `dev`/`test`/`chaos`, mesmos três serviços). Redis e Kafka ainda sem uso no código.
 
 ## Alvo
 
@@ -43,7 +43,8 @@ web/ | kafka/  →  service/  →  domain/  →  service/  →  repository/ (MyS
 **Direção de dependência no código** (sempre para dentro):
 
 ```text
-web/, kafka/, repository/  →  service/  →  domain/
+web/, kafka/  →  service/  →  repository/  →  domain/
+                  service/  →  domain/
 ```
 
 `service/` chama `repository/` e usa `domain/`; `domain/` não conhece ninguém. O fluxo vai e volta, a dependência não.
@@ -51,7 +52,8 @@ web/, kafka/, repository/  →  service/  →  domain/
 ### Regras de dependência
 
 - `domain/` não depende de Spring, MyBatis, Kafka, Redis, Servlet nem Jackson.
-- Dependência de código só para dentro: `web/`, `kafka/` e `repository/` dependem de `service/`/`domain/`, nunca o contrário.
+- Dependência de código só para dentro: `web/` e `kafka/` dependem de `service/`; `service/` usa os Mappers concretos de `repository/` (sem porta/interface, ADR 029); `repository/` depende só de `domain/`. Nunca o contrário.
+- Classe de módulo de negócio só existe dentro de `{domain,service,repository,web,kafka}`; `infrastructure` é isento (ADR 030).
 - Módulo não acessa o mapper/tabela de outro módulo; integra por serviço público do módulo ou por evento.
 - `fiscal` e `settlement` reagem a eventos; não são chamados de forma síncrona no caminho de autorização.
 - `simulator` nunca é dependência de módulo de domínio.

@@ -19,8 +19,13 @@ Monólito modular (`payment`, `accounting`, `settlement`, `fiscal`, `simulator`)
 Bootstrap: Java 21 + Spring Boot, só `/health` e Swagger por enquanto. O roadmap (4 ondas, issues #1–#17) está no [Project](https://github.com/users/pedrolucazx/projects/11).
 
 ```bash
-./mvnw test              # testes
-./mvnw spring-boot:run   # sobe em :8080 (/health, /swagger-ui.html)
+cp .env.example .env                           # obrigatório antes do spring-boot:run: MYSQL_PASSWORD não tem default no código
+docker compose --profile dev up -d --wait      # MySQL 8, Redis 7.2 e Kafka 3.7 (KRaft) saudáveis
+./mvnw spring-boot:run                         # sobe em :8080 (/health, /swagger-ui.html)
+docker compose --profile dev down -v           # derruba e limpa os volumes
+
+./mvnw test      # unitários + ArchUnit, sem Docker
+./mvnw verify    # inclui os *IT (Testcontainers), exige Docker
 ```
 
 ## Docs

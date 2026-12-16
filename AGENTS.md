@@ -6,7 +6,7 @@ Instruções para qualquer agente de IA (Claude Code, Codex, OpenCode, Antigravi
 
 AetherPay é um motor backend de pagamentos, ledger contábil, disputas, split/repasse e ciclo fiscal assíncrono. É um **laboratório de engenharia**: sem fins comerciais, sem frontend, sem hardware (POS). Todo agente externo (adquirente, SPI Pix, SEFAZ) é simulado.
 
-- Stack-alvo: Java 21, Spring Boot 4.2, MySQL 8 InnoDB, MyBatis, Redis, Kafka, Docker Compose. Pacote raiz: `dev.pedrolucazx.aetherpay` (o código atual ainda está em `dev.pedrolucazx.payments`; o rename é a 1ª tarefa da Onda 1).
+- Stack-alvo: Java 21, Spring Boot 4.2, MySQL 8 InnoDB, MyBatis, Redis, Kafka, Docker Compose. Pacote raiz: `dev.pedrolucazx.aetherpay`; o código existente foi migrado para esse pacote na Onda 1.
 - Hoje o código tem só `GET /health`; nenhuma dependência de dados ainda.
 - Execução em 4 ondas, de 16/12/2026 a 28/02/2027 (ver `docs/requirements/03-spec.md` §7).
 - Mudança em ledger, saldo, máquina de estados ou idempotência = risco **Crítico**: review por agente que não escreveu o código + aprovação humana.
