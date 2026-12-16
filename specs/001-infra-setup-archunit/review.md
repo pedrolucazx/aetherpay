@@ -35,12 +35,61 @@ Starters de Redis/Kafka não entram: esta feature não os consome.
 | T003/T004 — contexto e slices sem Docker (FR-011) | `AetherpayApplicationTests` + suíte unitária | `./mvnw test` | `Tests run: 3, Failures: 0, Errors: 1, Skipped: 0`; `AetherpayApplicationTests.contextLoads`: `Failed to determine a suitable driver class` | `Tests run: 3, Failures: 0, Errors: 0, Skipped: 0`; `BUILD SUCCESS` |
 | T005–T016 — A1–A6 e rename (FR-004–FR-012) | `ArchitectureRulesTest` e suíte completa | `./mvnw test -Dtest=ArchitectureRulesTest`; `./mvnw test` | `Tests run: 6, Failures: 1, Errors: 0, Skipped: 0`; `ArchitectureRulesTest.A6_ROOT_AND_MODULE_SENTINEL`: `A6: nenhuma classe analisada em dev.pedrolucazx.aetherpay` | Mesmo alvo: `Tests run: 6, Failures: 0, Errors: 0`; suíte: `Tests run: 9, Failures: 0, Errors: 0`; `BUILD SUCCESS`, 5,43 s |
 | T017 — violações deliberadas A1–A5 (SC-001) | Uma classe temporária por regra, removida após cada execução | `./mvnw test -Dtest=ArchitectureRulesTest` | A1: `Tmp` anotada com `@Service`; A2: `PaymentRepository.paymentService`; A3: 2 violações (`settlementRepository` e `settlementType`); A4: `PaymentType.simulatorProbe`; A5: `InfrastructureProbe.paymentService` | Após cada reversão: `Tests run: 6, Failures: 0, Errors: 0`; `BUILD SUCCESS` |
-| T018–T021 — Compose (US3) | Verificação operacional dos três serviços | `docker compose --profile <perfil> up -d --wait` | Sem RED: criação de configuração operacional; validação é o healthcheck real | Pendente |
-| T022 — MyBatis/Boot/Flyway com MySQL real (SC-007) | `DatasourceCompatibilityIT` | `./mvnw verify` | Pendente: escrever e executar o IT antes de qualquer correção de compatibilidade | Pendente |
-| T023/T024 — CI (US4) | Inspeção do YAML e `actionlint`, se disponível | `actionlint .github/workflows/ci.yml` | Sem RED: workflow declarativo; execução real dos gatilhos só é possível no PR | Pendente |
-| T025–T027 — documentação | Sem RED: documentação sem comportamento executável | Inspeção e `git grep` | N/A | Pendente |
-| T028/T029 — aceite e gate final | Quickstart + suíte completa | `./mvnw verify` | N/A | Pendente |
+| T018–T021 — Compose (US3) | Verificação operacional dos três serviços | `docker compose --profile <perfil> up -d --wait` | Sem RED: criação de configuração operacional; validação é o healthcheck real | `dev`, `test`, `chaos`: 3 serviços `healthy` (tempos abaixo) |
+| T022 — MyBatis/Boot/Flyway com MySQL real (SC-007) | `DatasourceCompatibilityIT` | `./mvnw verify` | Sem RED prévio possível: teste novo de compatibilidade, escrito antes de qualquer ajuste e passou na 1ª execução (nenhuma correção necessária) | Failsafe: `Tests run: 1, Failures: 0, Errors: 0, Skipped: 0` |
+| T023/T024 — CI (US4) | Inspeção do YAML e `actionlint`, se disponível | `actionlint .github/workflows/ci.yml` | Sem RED: workflow declarativo; execução real dos gatilhos só é possível no PR | `actionlint` não instalado; inspeção manual + `yaml.safe_load` (ver abaixo) |
+| T025–T027 — documentação | Sem RED: documentação sem comportamento executável | Inspeção e `git grep` | N/A | README, ARCHITECTURE e ADR 030 atualizados; `git grep` do pacote antigo vazio fora de ADRs/specs |
+| T028/T029 — aceite e gate final | Quickstart + suíte completa | `./mvnw verify` | N/A | `BUILD SUCCESS`; surefire `Tests run: 9, Failures: 0, Errors: 0, Skipped: 0`; failsafe `Tests run: 1, Failures: 0, Errors: 0, Skipped: 0` |
 
 ## Validações e limitações
 
-Pendentes.
+### Compose (T021, SC-002)
+
+Máquina local, imagens já em cache (tempos de `up -d --wait` até os 3 serviços `healthy`; pull a frio não medido):
+
+| Perfil | Tempo | Resultado |
+|---|---|---|
+| `dev` | 16 s | mysql, redis, kafka `healthy`; `down -v` removeu rede e volumes |
+| `test` | 10 s | idem |
+| `chaos` | 10 s | idem |
+
+Conflito de porta: `MYSQL_PORT=3307 docker compose --profile dev up -d --wait` → mysql em `0.0.0.0:3307->3306`, redis 6379 e kafka 9092 inalterados. Não havia processo local em 3306/6379/9092, então o teste prova só o remapeamento por env, não a colisão real. `docker compose config -q` ok; os 3 serviços carregam `profiles: [dev, test, chaos]`; `down -v` não deixou volumes.
+
+### DatasourceCompatibilityIT (T022, SC-007)
+
+`./mvnw -B verify` (`Total time: 20,2 s`), failsafe:
+
+```
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.85 s -- in dev.pedrolucazx.aetherpay.infrastructure.DatasourceCompatibilityIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+```
+
+MyBatis 4.1.0 × Boot 4.2.0 sobem com MySQL 8.0 real; Flyway: `Successfully validated 0 migrations`, `No migrations found` (esperado, `db/migration` sem `V*`). Surefire: `Tests run: 9, Failures: 0, Errors: 0, Skipped: 0`.
+
+### CI (T023/T024)
+
+`actionlint` não está instalado; revisão manual do YAML contra `contracts/ci-workflow.md` + `yaml.safe_load` (chaves `pull_request`, `workflow_dispatch`; jobs `test`, `integration`):
+
+- Sem `push`; `pull_request` em `main` com `paths-ignore: docs/**, specs/**, '*.md'` → PR só de docs não dispara.
+- `concurrency: ci-${{ github.ref }}` com `cancel-in-progress: true` → novo push cancela o run anterior.
+- `permissions: contents: read`; Temurin 21 com `cache: maven`; sem artifacts; `integration` com `needs: test`.
+- Execução real dos gatilhos só é observável no PR. Nota para a descrição do PR: com branch protection exigindo check, PR só de docs fica com o check "pendente" por causa de `paths-ignore`. `*.md` cobre só a raiz (`docs/**` cobre o resto).
+
+### Quickstart (T028, SC-006)
+
+1. `./mvnw test`: verde sem Docker (9 testes).
+2. `grep -rn "dev.pedrolucazx.payments" . --exclude-dir={.git,target,graphify-out,.specify,specs}` → só `docs/DECISIONS.md` (histórico) e `.idea/` (IDE, fora do git). Com `dev` de pé e `./mvnw spring-boot:run`: `curl localhost:8080/health` → `{"service":"aetherpay","status":"UP"}`.
+3. Compose `dev`/`test`/`chaos`: ver tabela acima.
+4. `./mvnw verify`: verde.
+5. CI: inspeção do YAML (sem PR real ainda).
+
+### Critérios de aceite da issue #1
+
+- [x] Regras de negócio e invariantes financeiras sem perda de centavos (`BIGINT`): N/A — sem código de dinheiro/mutação nesta feature.
+- [x] `domain/` pura e fronteiras de módulo pelo ArchUnit: `ArchitectureRulesTest` A1–A6 verde (T016) e violações deliberadas A1–A5 derrubam o build (T017).
+- [x] Idempotência e tratamento de erro padronizados: N/A — sem código de dinheiro/mutação nesta feature.
+- [x] Validação local completa verde antes do PR: `./mvnw verify` verde, com `DatasourceCompatibilityIT` executado (`Skipped: 0`).
+- [ ] Ciclo Spec-Kit/revisão independente pré-PR: reviews do T029 pendentes (outros agentes); nada foi enviado com `git push`.
+
+Desvio de nome: a issue cita `docker-compose.yml`; o arquivo é `compose.yaml` (nome canônico do Compose v2, conforme plan/contrato).
