@@ -252,6 +252,16 @@ Formato: contexto → decisão → alternativas → consequências. Decisão nov
   - Centralizar todos os controllers/consumers em `infrastructure/web` e `infrastructure/kafka` (descartada: acopla `infrastructure` a todos os domínios e dificulta extrair um módulo assíncrono como `fiscal`).
 - **Consequências:** na Onda 1, além do rename para `dev.pedrolucazx.aetherpay`, endpoints e consumers de negócio nascem dentro dos seus módulos e entra a suíte ArchUnit.
 
+## ADR 030 — Perfis do Compose, dependências de `web`/`kafka` e CI em dois jobs
+
+- **Data:** 2026-12-16 · **Status:** aceita · **Refina:** ADR 029 · **Origem:** clarificações da feature `001-infra-setup-archunit`
+- **Decisão:**
+  - **Compose:** `dev`, `test` e `chaos` selecionam os mesmos três serviços (`mysql`, `redis`, `kafka`), sem serviços duplicados nem portas por perfil. Testes automatizados com banco usam Testcontainers. Toxiproxy e simuladores entram no `chaos` em feature própria, com ADR.
+  - **Dependências:** `web/` e `kafka/` podem usar o `domain/` do próprio módulo. `domain/` de outro módulo é bloqueado; um shared kernel só existe por ADR. A superfície pública entre módulos é `<módulo>/service/`.
+  - **`service/` → `repository/`:** `service/` usa os Mappers concretos de `repository/` (sem porta, ADR 029); `repository/` depende só de `domain/`.
+  - **CI:** dois jobs sequenciais, `test` (`./mvnw test`, sem Docker) e `integration` (`needs: test`, `./mvnw verify`), em `pull_request` para `main` e `workflow_dispatch`.
+- **Consequências:** a suíte ArchUnit (A1–A6) codifica essas regras. Subir `chaos` hoje equivale a `dev`.
+
 ## Pendentes
 
 - Formato do corpo de erro (Problem Details?): decidir na primeira feature que retornar erro.
