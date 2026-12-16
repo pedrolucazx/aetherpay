@@ -93,3 +93,22 @@ MyBatis 4.1.0 × Boot 4.2.0 sobem com MySQL 8.0 real; Flyway: `Successfully vali
 - [ ] Ciclo Spec-Kit/revisão independente pré-PR: reviews do T029 pendentes (outros agentes); nada foi enviado com `git push`.
 
 Desvio de nome: a issue cita `docker-compose.yml`; o arquivo é `compose.yaml` (nome canônico do Compose v2, conforme plan/contrato).
+
+## Achados da revisão independente
+
+Corrigidos em 2026-12-16 (commits locais, sem push). SF-6 (fixar actions por SHA) **adiado** até existir Dependabot para manter os SHAs atualizados.
+
+| ID | Correção | Teste que prova |
+|---|---|---|
+| TA-1 (alto) + TA-2 | A1–A5 viraram permanentes: regras extraídas para `ArchitectureRules(root)` e fixtures `architecture/fixtures/{a1..a5}` violam uma regra cada; `ClassFileImporter` + `.check()` deve lançar com o id (`A1:`…`A5:`). A6 "fora dos módulos" coberto por fixture `a6a/common/X` e por predicado sobre `...aetherpay.common.X`. `DoNotIncludeTests` mantém fixtures fora da análise real. | `ArchitectureRulesFixturesTest` (`a1_…`–`a5_…`, `a6_fails_for_class_outside_known_modules`, `a6_predicates_on_names`, `fixtures_are_excluded_from_main_analysis`) |
+| CR-1 | A6 também exige que classe de módulo de negócio esteja em `{domain,service,repository,web,kafka}` (`infrastructure` isenta). | `a6_fails_for_business_class_outside_layers` (fixture `payment/PaymentFacade`) |
+| CR-2 | Todos os padrões ancorados em `ROOT_PACKAGE` (`root.<módulo>..`, `root.*.<camada>..`). Durante a correção surgiu um bug: `service` estava na lista de internos da A3 (contrato permite `service` entre módulos); RED com `ok/payment/service/PaymentService` → `settlement.service`, corrigido. | `nested_package_named_like_a_module_is_not_that_module` (fixtures `ok/…`, incl. `settlement/service/payment`) |
+| TA-4 / SF-1 | `disabledWithoutDocker` removido: sem Docker o `verify` falha. | `DatasourceCompatibilityIT` (sem skip) |
+| TA-3 | Migração só de teste `db/it-migration/V1__probe.sql` (`spring.flyway.locations` no IT), `ProbeMapper` com `@Select`; asserta `applied()` com 1 item em `SUCCESS` e o valor lido pelo mapper. | `DatasourceCompatibilityIT` |
+| TA-6 / SF-3 | Container com `--innodb-lock-wait-timeout=3`; asserta `SELECT @@innodb_lock_wait_timeout = 3`. Mutação para 50 → `expected: 3 but was: 50`. | `DatasourceCompatibilityIT` |
+| SF-2 | Portas do compose em `127.0.0.1:${…}`; advertised listener do Kafka em `127.0.0.1:${KAFKA_PORT}`; contrato atualizado. Conferido com `docker compose ps` (`127.0.0.1:3306->3306`, idem redis/kafka). | `docker compose --profile dev up -d --wait` (3 `healthy`) |
+| SF-4 / SF-5 | `spring.datasource.password=${MYSQL_PASSWORD}` sem default; `spring.config.import=optional:file:.env[.properties]`. `./mvnw test` e `verify` passam sem `.env`; `spring-boot:run` com `.env` + compose `dev` sobe e `/health` responde `UP`. README/quickstart exigem `cp .env.example .env`. | `AetherpayApplicationTests.mainConfigHasNoPasswordDefaultAndImportsOptionalDotEnv` (RED: valor era `${MYSQL_PASSWORD:aetherpay-local}`) |
+| TA-5 | `application.properties` de teste renomeado para `application-test.properties`; perfil `test` via surefire `systemPropertyVariables` (failsafe/IT usa só a config principal); linhas duplicadas do springdoc removidas. | `AetherpayApplicationTests.mainConfigIsLoadedAlongsideTestProfile` (RED: `spring.flyway.locations` era `null`) |
+
+Nota: a evidência da tabela TDD acima (T022, `Tests run: 1`, "Flyway: No migrations found") descreve o IT original; o IT atual aplica 1 migração de teste.
+
