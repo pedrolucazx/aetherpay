@@ -3,7 +3,6 @@ name: CI
 on:
   pull_request:
     branches: [main]
-    paths-ignore: ['docs/**', 'specs/**', '*.md']
   workflow_dispatch:
 
 concurrency:
@@ -14,7 +13,31 @@ permissions:
   contents: read
 
 jobs:
+  # Sem paths-ignore no workflow: o check `test` é obrigatório na main e um
+  # workflow que nem dispara deixa o PR pendente para sempre. Em PR só de
+  # docs/specs/*.md, `test` e `integration` são pulados pelo `if` e o GitHub
+  # conta job pulado como sucesso.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ] || git diff --name-only "$BASE" HEAD | grep -qvE '^(docs/|specs/)|\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,7 +49,8 @@ jobs:
       - run: ./mvnw -B test
 
   integration:
-    needs: test
+    needs: [changes, test]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

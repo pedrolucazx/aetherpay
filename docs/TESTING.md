@@ -47,11 +47,11 @@ Critério de sucesso do PRD §3: **0 lançamentos duplicados, 0 saldos negativos
 
 ## CI (GitHub Actions — conta Free, sem desperdício)
 
-- `pedrolucazx/aetherpay` é **público**: runners Linux padrão (`ubuntu-latest`) têm minutos ilimitados no GitHub Actions, além de **CodeQL**, **Dependabot**, **Branch Protection** e **CodeRabbit Free** sem custo.
-- **Revisão automática no PR (configurada em 2026-12-16):** CodeQL *default setup* (`java-kotlin`, suíte padrão, ligado nas configurações do repo); CodeRabbit Free (`.coderabbit.yaml`: perfil `chill`, só bug/segurança/regras do `AGENTS.md`, sem comentário de estilo) como revisor de outra família de modelo, complementar ao review local e **não** gate; Dependabot semanal para Maven e GitHub Actions (`.github/dependabot.yml`), com actions fixadas por SHA.
+- `pedrolucazx/aetherpay` é **público**: runners Linux padrão (`ubuntu-latest`) têm minutos ilimitados no GitHub Actions, além de **CodeQL**, **Dependabot** e **Branch Protection** sem custo.
+- **Revisão automática no PR (configurada em 2026-12-16; CodeRabbit removido em 2026-12-17, só revisava repositório com 10+ estrelas no plano gratuito):** CodeQL *default setup* (`java-kotlin`, suíte padrão, ligado nas configurações do repo); Dependabot semanal para Maven e GitHub Actions (`.github/dependabot.yml`), com actions fixadas por SHA.
 - O limite mensal de **500 MB de storage** (Artifacts/Packages) segue ativo na conta Free: não subir relatórios/artifacts pesados a cada push e usar apenas cache enxuto do Maven (`actions/cache` em `~/.m2/repository`).
 - **Regras obrigatórias do workflow (a criar na Onda 1, evitando o desperdício visto no `aprova`):**
   - `concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }` para cancelar runs obsoletos imediatamente.
   - Disparar **apenas em `pull_request` (alvo `main`) + `workflow_dispatch`**: não disparar `push` em branches de feature (o dev commita quantas vezes quiser localmente e só dispara CI no `git push` para o PR) e não rerodar CI no merge se o PR já validou o head.
-  - `paths-ignore: ['docs/**', 'specs/**', '*.md']` para que commits de documentação/planejamento não iniciem Maven nem Docker.
+  - PR só de `docs/**`, `specs/**` ou `*.md` não roda Maven nem Docker: o job `changes` detecta isso e `test`/`integration` ficam *skipped*, que conta como sucesso no check obrigatório. **Não** usar `paths-ignore` no workflow: com `test` obrigatório na `main`, um workflow que não dispara deixa o PR pendente para sempre (aconteceu no PR #24).
   - Separar job rápido (`./mvnw test` unitário + ArchUnit, ~1 min) do job de integração (`Testcontainers` / `./mvnw verify`), mantendo tudo validado localmente **antes** de abrir o PR para mirar em **1 run verde por PR** (mesmo se o repo passar a privado no futuro sob teto de `2.000 min/mês` com arredondamento por minuto inteiro por job).
