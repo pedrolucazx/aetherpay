@@ -3,6 +3,9 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  # Push na main dá ao SonarQube Cloud a análise de referência que o PR compara.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -27,7 +30,7 @@ jobs:
           fetch-depth: 0
       - id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [ -z "$BASE" ] || git diff --name-only "$BASE" HEAD | grep -qvE '^(docs/|specs/)|\.md$'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
@@ -52,11 +55,21 @@ jobs:
     needs: [changes, test]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC: o SonarQube Cloud troca por token efêmero, sem segredo guardado
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # blame do Sonar para separar código novo
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
       - run: ./mvnw -B verify
+      # Dependabot e fork não recebem id-token: pula a análise em vez de falhar o job.
+      - if: github.actor != 'dependabot[bot]' && !github.event.pull_request.head.repo.fork
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+      - if: github.actor != 'dependabot[bot]' && !github.event.pull_request.head.repo.fork
+        run: ./mvnw -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar
