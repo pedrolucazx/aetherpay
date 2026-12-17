@@ -8,7 +8,7 @@ AetherPay é um motor backend de pagamentos, ledger contábil, disputas, split/r
 
 - Stack-alvo: Java 21, Spring Boot 4.2, MySQL 8 InnoDB, MyBatis, Redis, Kafka, Docker Compose. Pacote raiz: `dev.pedrolucazx.aetherpay`; o código existente foi migrado para esse pacote na Onda 1.
 - Hoje o código tem só `GET /health`; nenhuma dependência de dados ainda.
-- Execução em 4 ondas, de 16/12/2026 a 28/02/2027 (ver `docs/requirements/03-spec.md` §7).
+- Execução em 4 ondas de 16/12/2026 a 28/02/2027, mais a Onda 5 (extensão) em março–abril (ver `docs/requirements/03-spec.md` §7 e `docs/ESCOPO.md`).
 - Mudança em ledger, saldo, máquina de estados ou idempotência = risco **Crítico**: review por agente que não escreveu o código + aprovação humana.
 
 ## Fonte de verdade e precedência
@@ -18,17 +18,18 @@ Requisitos originais (snapshot do Drive em 2026-12-15, agora canônicos no repo)
 | Documento | Conteúdo |
 |---|---|
 | `docs/requirements/03-spec.md` | **Spec pronta para construção**: estados, DDL, algoritmos, pacotes, Kafka, simuladores, ondas |
-| `docs/requirements/02-prd.md` | PRD: objetivos, atores, casos de uso, RF-01..RF-16, RNFs |
+| `docs/requirements/02-prd.md` | PRD: objetivos, atores, casos de uso, RF-01..RF-23, RNFs |
 | `docs/requirements/01-brainstorm.md` | Alternativas avaliadas e decisão consolidada (histórico) |
 
 **Precedência:** spec > PRD > brainstorm para regra de domínio. Para o que existe hoje: `pom.xml` e o código. O que nenhum deles cobre é **pergunta em aberto**: não preencha, pergunte.
 
-Etapa de produto fechada em 2026-12-15: spec e PRD estão na v1.1 e os conflitos C1–C12 viraram ADR 010–027 (`docs/PRD.md`). Se encontrar nova contradição, pare e pergunte; não escolha sozinho.
+Etapa de produto fechada em 2026-12-15 (v1.1, conflitos C1–C12 → ADR 010–027) e escopo redefinido em 2026-12-17 (v1.2, ADR 031, `docs/ESCOPO.md`). Se encontrar nova contradição, pare e pergunte; não escolha sozinho.
 
 Documentos de engenharia derivados:
 
 | Pergunta | Documento |
 |---|---|
+| O que o projeto é, o que entra e o que não entra (e por quê) | `docs/ESCOPO.md` |
 | Índice, conflitos e lacunas dos requisitos | `docs/PRD.md` |
 | Módulos, fluxo, transações, Kafka | `docs/ARCHITECTURE.md` |
 | Esquema de banco | `docs/requirements/03-spec.md` §3 (até existirem migrations) |

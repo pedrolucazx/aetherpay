@@ -2,20 +2,20 @@
 
 ## 1. Metadados do Projeto e Premissas Fundamentais
 
-- **Versão:** 1.1 (conflitos C1–C12 e lacunas do grilling resolvidos; ver `docs/DECISIONS.md` ADR 010–027)
-- **Versão anterior:** 1.0 (2026-12-15, exportada do Google Drive)
-- **Data:** 2026-12-15
+- **Versão:** 1.2 (escopo redefinido: arranjo aberto com quatro papéis, consumidores da API, Onda 5; ver ADR 031 e `docs/ESCOPO.md`)
+- **Versões anteriores:** 1.1 (2026-12-15, conflitos C1–C12, ADR 010–027); 1.0 (2026-12-15, exportada do Google Drive)
+- **Data:** 2026-12-17
 - **Autor Responsável:** Pedro Lucas Silva Mesquita
 - **Stack Tecnológica:** Java 21 LTS, Spring Boot 4.2 (ADR 001), MySQL 8.0 (InnoDB), MyBatis 3.5+, Redis 7.2+, Apache Kafka 3.7+, Docker & Docker Compose
 - **Pacote raiz:** `dev.pedrolucazx.aetherpay` (ADR 021)
-- **Janela de Execução:** 16/12/2026 a 28/02/2027 (2h a 4h por dia; sem código em 24/12, 25/12, 31/12 e 01/01)
+- **Janela de Execução:** Ondas 1–4 de 16/12/2026 a 28/02/2027 (2h a 4h por dia; sem código em 24/12, 25/12, 31/12 e 01/01); Onda 5 (extensão) de março a abril de 2027
 
 ### 1.1 Premissas Invioláveis de Domínio e Engenharia
 
 - **Propósito técnico:** motor isolado de liquidação, roteamento, split e orquestração fiscal assíncrona. Sem GUI, sem app, sem POS/PIN Pad. Agentes externos são simuladores REST/Kafka internos.
 - **Unidade monetária:** zero `float`/`double`. Todo valor é inteiro em centavos: `long` no Java, `BIGINT` no MySQL. R$ 10,50 = `1050L`. Percentuais são **basis points** (`bps`, 10000 = 100%).
 - **Natureza contábil:** ledger append-only e imutável. Ciclo de fatura fechado nunca é reescrito; ajustes entram no ciclo aberto por lançamento compensatório (`parent_transaction_id`).
-- **Papéis do AetherPay:** atua ao mesmo tempo como emissor (contas do comprador), adquirente (agenda do lojista) e participante Pix simulado.
+- **Papéis do AetherPay (ADR 031):** atua ao mesmo tempo como emissor (contas e cartão do comprador), credenciadora (agenda do lojista), PSP Pix e emissor fiscal **em nome do lojista**. O arranjo de cartão é **aberto, com bandeira simulada**: comprador e lojista AetherPay geram transação *on-us*; emissor e adquirente externos (Onda 5) vivem no simulador.
 
 ### 1.2 Atores
 
@@ -23,7 +23,8 @@
 |---|---|---|
 | Pagador / Comprador | Interno | Titular de conta corrente (`CHECKING`, usada no débito) e/ou cartão de crédito (`CREDIT_CARD`). No Pix o pagador é **externo** (outro banco via simulador SPI) |
 | Lojista / Recebedor | Interno | Recebe via agenda de repasse; sujeito a split, MDR, retenção e clawback |
-| Simulador Externo | Test harness | Emula bandeira/autorizadora, SPI Pix e SEFAZ |
+| Cliente da API | Externo (OAuth2 client credentials) | App do comprador (lado emissor) ou sistema do lojista/plataforma (lado credenciadora e Pix). Um lojista só acessa os próprios dados. Onda 2 (ADR 031) |
+| Simulador Externo | Test harness | Emula bandeira/autorizadora, SPI Pix e SEFAZ; na Onda 5 também emissor e adquirente externos |
 | Engenheiro / Operador | Administrativo | Injeta caos, audita invariantes, força conciliação, gerencia DLQ |
 
 ### 1.3 Meios de Pagamento (ADR 010, 011)
@@ -449,10 +450,12 @@ Split é informado na requisição de pagamento como lista de recebedores com `s
 - **Visão imediata (RF-01):** autorização gera item `AUTHORIZATION` na fatura aberta; na captura ele é substituído por `PURCHASE` (ou pelas `INSTALLMENT`). Na fatura `OPEN` o item `AUTHORIZATION` pode ser removido (void ou expiração — ADR 028); em fatura `CLOSED`, nada muda.
 - Parcelado: parcela k entra na fatura do ciclo (ciclo da captura + k − 1). Itens de ciclos futuros são criados quando a fatura daquele ciclo abre.
 - Estorno e chargeback geram item `*_CREDIT` na fatura **aberta**, nunca em fatura fechada.
-- Fora de escopo: pagamento de fatura, juros, rotativo, IOF.
+- **Pagamento de fatura (Onda 2, ADR 031):** a partir da conta `CHECKING` do titular, total ou parcial; libera `credit_used`. Estados, lançamentos e tabela são definidos na ADR da feature (risco Crítico).
+- Fora de escopo: juros, rotativo, IOF.
 
 ### 4.6 Ciclo Fiscal (ADR 016)
 
+- **Emitente é o lojista** (CNPJ, IE e certificado dele, simulados); o AetherPay emite em nome dele, como maquininhas fazem (ADR 031).
 - Toda transação `CAPTURED` gera documento `SALE` (`NFC_E` padrão) via outbox → Kafka.
 - SEFAZ indisponível: retentativa com backoff exponencial; esgotou → `aetherpay.fiscal.dead-letter`. A transação financeira nunca é revertida nem bloqueada.
 - Janela de cancelamento a partir de `issued_at`: **NFC-e 30 min, NF-e 24h** (configurável).
@@ -537,9 +540,10 @@ Disponíveis apenas no profile `chaos` (ver `docs/SECURITY.md`).
 | Onda | Período | Foco | Entregáveis e critérios de aceite |
 |---|---|---|---|
 | 1 | 16/12/2026 – 08/01/2027 | Core contábil e autorização | Docker Compose (MySQL, Redis, Kafka); rename para `dev.pedrolucazx.aetherpay`; contas, saldos, plano de contas e ledger com `posting_key`; crédito (autorizar/capturar/void) e débito com lock ordenado; fatura aberta com visão imediata; Pix (cobrança, casado, expiração) |
-| 2 | 09/01 – 26/01/2027 | Idempotência, estornos, disputas | Filtro de idempotência (Redis + MySQL); estorno parcial/total; disputas com retenção, WON/LOST, clawback e taxa; Pix atrasado/divergente/desconhecido com devolução; fechamento de fatura; expiração automática de autorização (job); conciliação da liquidação da bandeira (RF-03); consumidores imunes a duplicata/fora de ordem |
-| 3 | 27/01 – 12/02/2027 | Split, repasses, parcelado, fiscal | Split com resíduo; MDR e agenda D+X; crédito parcelado sem juros; outbox worker; módulo fiscal (emissão, janela, cancelamento/devolução, DLQ) |
+| 2 | 09/01 – 26/01/2027 | Idempotência, auth, estornos, disputas | Filtro de idempotência (Redis + MySQL); autenticação dos clientes da API (Keycloak, client credentials) e isolamento entre lojistas; pagamento de fatura (total ou parcial, sem juros); estorno parcial/total; disputas com retenção, WON/LOST, clawback e taxa; Pix atrasado/divergente/desconhecido com devolução; fechamento de fatura; expiração automática de autorização (job); conciliação da liquidação da bandeira (RF-03); consumidores imunes a duplicata/fora de ordem |
+| 3 | 27/01 – 12/02/2027 | Split, repasses, parcelado, fiscal | Split com resíduo; MDR e agenda D+X; crédito parcelado sem juros; outbox worker; módulo fiscal (emissão, janela, cancelamento/devolução, DLQ); webhook para o lojista (HMAC, retry, DLQ); portal de documentação da API no GitHub Pages (OpenAPI + guias de auth, idempotência e webhook) |
 | 4 | 13/02 – 28/02/2027 | Caos e carga | Simuladores completos; concorrência massiva multi-thread; auditoria de invariantes até o último centavo; relatório final de arquitetura |
+| 5 (extensão) | 03/2027 – 04/2027 | Arranjo aberto e dinheiro saindo | Cartão de emissor externo aceito no lojista AetherPay; cartão AetherPay autorizado em adquirente externa (pedido de autorização vindo da bandeira); Pix enviado da conta do comprador com estado incerto e reconciliação |
 
 ## 8. Riscos de Engenharia e Mitigações
 
@@ -555,6 +559,6 @@ Ordenação de chaves antes de `FOR UPDATE`; `innodb_lock_wait_timeout = 3`; tra
 ### 8.4 Bloqueio por indisponibilidade fiscal
 Ciclo fiscal totalmente assíncrono; liquidação não depende da nota; DLQ para falha terminal.
 
-## 9. Fora de Escopo (v1.1)
+## 9. Fora de Escopo (v1.2)
 
-Pagamento de fatura, juros/rotativo/IOF, saque do lojista para banco externo, MED do Pix, parcelado com juros, captura parcial, contrato de MDR por lojista, autenticação de clientes da API, múltiplas moedas, frontend, POS.
+Juros/rotativo/IOF, parcelado com juros, saque do lojista para banco externo, MED do Pix, captura parcial, contrato de MDR por lojista, NFS-e da taxa cobrada do lojista, certificado digital e SEFAZ reais, múltiplas moedas, frontend e portal do lojista, POS, microsserviços (salvo ADR). Motivo de cada item: `docs/ESCOPO.md`.

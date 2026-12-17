@@ -1,7 +1,7 @@
 # **PRD: AetherPay — Motor Financeiro e Fiscal Backend**
 
-**Versão:** 1.1 (alinhada à spec 1.1; conflitos C1–C12 resolvidos em 2026-12-15)  
-**Data:** 2026-12-15  
+**Versão:** 1.2 (alinhada à spec 1.2; escopo redefinido pela ADR 031 em 2026-12-17)  
+**Data:** 2026-12-17  
 **Autor:** Pedro Lucas Silva Mesquita  
 **Stack:** Java / Spring Boot, MySQL (InnoDB), MyBatis, Redis, Kafka, Docker  
 **Prazo Alvo:** 28/02/2027 (2h a 4h/dia; pausas em 24/12, 25/12, 31/12 e 01/01)
@@ -37,7 +37,8 @@ A operação ocorre inteiramente via APIs REST, mensageria e simuladores externo
 
 * **Pagador / Comprador:** Executa compras (Pix, crédito, débito), acompanha fatura/saldo com reflexo imediato, recebe recusas explícitas de limite/saldo e abre contestações/disputas (ex.: alegação de compra não reconhecida feita por terceiro/filho).  
 * **Lojista / Recebedor:** Recebe pagamentos, participa de regras de *split*, acompanha agenda de recebíveis/repasses (pendente, disponível, retido, repassado) e absorve bloqueios cautelares ou reversões em caso de estorno/chargeback.  
-* **Simuladores Externos (Banco / Adquirente / Arranjo Pix / Emissor Fiscal-SEFAZ):** Simulam autorizações, recusas, liquidações tardias, expiração ou divergência de valor no Pix, notificações de *chargeback* e respostas fiscais (autorização, rejeição, indisponibilidade, cancelamento/devolução).  
+* **Cliente da API (ADR 031):** App do comprador ou sistema do lojista/plataforma que chama a API com OAuth2 *client credentials*; cada lojista só acessa os próprios dados e recebe webhooks assinados.  
+* **Simuladores Externos (Banco / Adquirente / Arranjo Pix / Emissor Fiscal-SEFAZ):** Simulam autorizações, recusas, liquidações tardias, expiração ou divergência de valor no Pix, notificações de *chargeback* e respostas fiscais (autorização, rejeição, indisponibilidade, cancelamento/devolução). Na Onda 5, também emissor e adquirente de cartão externos.  
 * **Operador / Engenheiro:** Aciona cenários de teste, injeta falhas/latência/duplicidade e audita o estado do ledger, faturas e documentos fiscais.
 
 ## **Casos de Uso Principais**
@@ -72,6 +73,11 @@ A operação ocorre inteiramente via APIs REST, mensageria e simuladores externo
 | **RF-16** | Ledger Imutável | Registrar qualquer mutação patrimonial em estrutura de partidas dobradas estritamente cumulativa (*append-only*), vinculada a referências externas de auditoria. |
 | **RF-17** | Fatura do Cartão | Ciclo mensal com dia de fechamento e vencimento; fatura fechada é imutável; ajustes posteriores entram na fatura aberta. Sem pagamento de fatura, juros ou rotativo (spec §4.5). |
 | **RF-18** | MDR e Prazos | Taxa por meio de pagamento e repasse D+X conforme tabela da spec §1.4; taxa de chargeback de R$ 15,00 cobrada só quando o lojista perde. |
+| **RF-19** | Pagamento de Fatura | Pagar a fatura a partir da conta corrente do titular, total ou parcial, liberando limite; sem juros, rotativo ou IOF (spec §4.5, ADR 031). Onda 2. |
+| **RF-20** | Clientes da API | Autenticação OAuth2 *client credentials* (Keycloak) por aplicação cliente e isolamento de dados entre lojistas (ADR 031). Onda 2. |
+| **RF-21** | Webhook ao Lojista | Notificar o sistema do lojista sobre eventos de pagamento a partir do outbox, com assinatura HMAC, retry com backoff e DLQ. Onda 3. |
+| **RF-22** | Documentação da API | Portal no GitHub Pages com a referência OpenAPI e guias de autenticação, idempotência e webhook. Onda 3. |
+| **RF-23** | Arranjo Aberto e Pix Enviado | Aceitar cartão de emissor externo, autorizar cartão AetherPay em adquirente externa e enviar Pix da conta do comprador com tratamento de estado incerto. Onda 5 (extensão). |
 
 # **6\. Requisitos Não-Funcionais**
 
@@ -80,9 +86,9 @@ A operação ocorre inteiramente via APIs REST, mensageria e simuladores externo
 * **Resiliência Assíncrona:** Uso de Kafka \+ Transactional Outbox \+ Dead Letter Queue (DLQ) e Redis para locks distribuídos/rate limit/cache de idempotência.  
 * **Portabilidade:** Execução via Docker/containers localmente, com configuração externalizada (12-Factor) para futura hospedagem em Oracle Free Tier, AWS, Render \+ Supabase ou Cloudflare.
 
-# **7\. Cronograma Incremental (Até 28/02/2027)**
+# **7\. Cronograma Incremental (Ondas 1–4 até 28/02/2027; Onda 5 em março–abril)**
 
-> Datas e entregáveis oficiais de cada onda: spec §7 (v1.1). Em caso de divergência, a spec prevalece.
+> Datas e entregáveis oficiais de cada onda: spec §7 (v1.2). Em caso de divergência, a spec prevalece.
 
 ```
 [Onda 1: Fundação & Autorização] ──> [Onda 2: Estornos & Disputas] ──> [Onda 3: Split, Repasses & Fiscal] ──> [Onda 4: Caos & Auditoria]
@@ -102,7 +108,9 @@ A operação ocorre inteiramente via APIs REST, mensageria e simuladores externo
 * Implementação da máquina de estados para estorno total e estornos parciais cumulativos.  
 * Gestão completa de disputas (*chargebacks*), motivos de contestação e bloqueio cautelar de saldo.  
 * Implementação do padrão de Idempotência em camada de transporte e domínio via Redis e MySQL.  
-* Consumidores assíncronos resilientes com proteção contra webhooks repetidos ou fora de ordem cronológica.
+* Consumidores assíncronos resilientes com proteção contra webhooks repetidos ou fora de ordem cronológica.  
+* Autenticação dos clientes da API (Keycloak) e isolamento entre lojistas.  
+* Fechamento e pagamento de fatura (total ou parcial, sem juros).
 
 ## **Onda 3 — Split, Repasses & Ciclo Fiscal Desacoplado**
 
@@ -110,7 +118,8 @@ A operação ocorre inteiramente via APIs REST, mensageria e simuladores externo
 * Agenda financeira e ciclo de repasses ao recebedor (`PENDING`, `SCHEDULED`, `HELD`, `PAID_OUT`, `CLAWBACK`).  
 * Compensação contábil para cenários onde a contestação ou estorno incide após a execução do repasse.  
 * Padrão Transactional Outbox integrado ao Kafka para processamento fiscal assíncrono desacoplado da SEFAZ.  
-* Rotinas de cancelamento ou emissão de nota fiscal de devolução para estornos.
+* Rotinas de cancelamento ou emissão de nota fiscal de devolução para estornos.  
+* Webhook assinado para o lojista e portal de documentação da API.
 
 ## **Onda 4 — Caos, Estresse & Consolidação**
 
@@ -118,6 +127,12 @@ A operação ocorre inteiramente via APIs REST, mensageria e simuladores externo
 * Execução de testes de carga e estresse concorrente para validação de integridade do ledger contábil.  
 * Verificação contínua de invariantes financeiros (auditoria de saldos vs. lançamentos).  
 * Fechamento da documentação técnica, benchmarks e preparação de evidências de portfólio até 28/02/2027.
+
+## **Onda 5 — Arranjo Aberto & Dinheiro Saindo (extensão, março–abril)**
+
+* Cartão de emissor externo aceito no lojista AetherPay (simulador de emissor).  
+* Cartão AetherPay autorizado em adquirente externa, com o pedido vindo da bandeira.  
+* Pix enviado da conta do comprador, com estado incerto e reconciliação.
 
 # **8\. Modelo Estrutural de Entidades e Relações (ER)**
 
