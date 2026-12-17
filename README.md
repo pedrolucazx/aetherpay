@@ -30,4 +30,4 @@ docker compose --profile dev down -v           # derruba e limpa os volumes
 
 ## Docs
 
-[PRD](docs/PRD.md) · [Spec](docs/requirements/03-spec.md) · [Arquitetura](docs/ARCHITECTURE.md) · [ADRs](docs/DECISIONS.md) · [Diagramas](docs/DIAGRAMS.md) · [Cenários](docs/SCENARIOS.md) · [Glossário](docs/GLOSSARY.md) · [API](docs/API.md) · [Testes](docs/TESTING.md)
+[Escopo](docs/ESCOPO.md) · [PRD](docs/PRD.md) · [Spec](docs/requirements/03-spec.md) · [Arquitetura](docs/ARCHITECTURE.md) · [ADRs](docs/DECISIONS.md) · [Diagramas](docs/DIAGRAMS.md) · [Cenários](docs/SCENARIOS.md) · [Glossário](docs/GLOSSARY.md) · [API](docs/API.md) · [Testes](docs/TESTING.md)

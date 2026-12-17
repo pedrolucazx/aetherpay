@@ -1,11 +1,11 @@
 # PRD — AetherPay (índice)
 
-Os requisitos ficam em `docs/requirements/`. A origem é a exportação do Drive feita em 2026-12-15; desde a v1.1 **o repo é a fonte canônica**, e o Drive ficou só como histórico da v1.0.
+Os requisitos ficam em `docs/requirements/`. A origem é a exportação do Drive feita em 2026-12-15; desde a v1.1 **o repo é a fonte canônica**. O Drive guarda a v1.1 com um aviso no topo e o doc "04 - Escopo", cópia do `ESCOPO.md`.
 
 | Arquivo | Versão | Uso |
 |---|---|---|
-| [`requirements/03-spec.md`](requirements/03-spec.md) | 1.1 | Especificação pronta para construção. **Prevalece** em regra de domínio |
-| [`requirements/02-prd.md`](requirements/02-prd.md) | 1.1 | Objetivos, atores, casos de uso, RF-01..RF-18, RNFs |
+| [`requirements/03-spec.md`](requirements/03-spec.md) | 1.2 | Especificação pronta para construção. **Prevalece** em regra de domínio |
+| [`requirements/02-prd.md`](requirements/02-prd.md) | 1.2 | Objetivos, atores, casos de uso, RF-01..RF-23, RNFs |
 | [`requirements/01-brainstorm.md`](requirements/01-brainstorm.md) | 1.0 | Alternativas e decisão consolidada (histórico, não atualizado) |
 
 Origem: https://drive.google.com/drive/folders/1s8K-fZegAzC3BLzK_AZXUA117hHf6hK9
@@ -60,7 +60,7 @@ Lacunas fechadas no grilling:
 | Dívida do lojista | Repasse amortiza; `HELD` só para disputa | 025 |
 | Pix desconhecido sem transação | `pix_receipt_id` no ledger + `CHECK` | 026 |
 
-## Rastreabilidade (RF → spec v1.1)
+## Rastreabilidade (RF → spec v1.2)
 
 A spec de cada feature (`specs/00X`) cita estes RFs e as seções correspondentes.
 
@@ -84,6 +84,11 @@ A spec de cada feature (`specs/00X`) cita estes RFs e as seções correspondente
 | RF-16 | Ledger imutável | §4.0, §3 (`ledger_entries`) |
 | RF-17 | Fatura do cartão | §2.5, §4.5 |
 | RF-18 | MDR e prazos | §1.4 |
+| RF-19 | Pagamento de fatura | §4.5, §7 (Onda 2); detalhes na ADR da feature |
+| RF-20 | Clientes da API | §1.2, §7 (Onda 2) |
+| RF-21 | Webhook ao lojista | §7 (Onda 3) |
+| RF-22 | Documentação da API | §7 (Onda 3) |
+| RF-23 | Arranjo aberto e Pix enviado | §1.1, §7 (Onda 5) |
 
 | Caso de uso (PRD §4) | Seções |
 |---|---|
@@ -97,16 +102,16 @@ A spec de cada feature (`specs/00X`) cita estes RFs e as seções correspondente
 
 ## Fora de escopo
 
-Spec §9:
-- pagamento de fatura, juros, rotativo e IOF;
+Spec §9 (v1.2). A lista completa, com o motivo de cada item, está em [`ESCOPO.md`](ESCOPO.md):
+- juros, rotativo e IOF; parcelado com juros;
 - saque do lojista para banco externo;
 - MED do Pix;
-- parcelado com juros;
 - captura parcial;
 - MDR por lojista;
-- autenticação de clientes da API;
+- NFS-e da taxa; certificado e SEFAZ reais;
 - múltiplas moedas;
-- frontend e POS.
+- frontend, portal do lojista e POS;
+- microsserviços (salvo ADR).
 
 ## Ainda em aberto (não bloqueia o produto)
 

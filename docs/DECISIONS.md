@@ -263,6 +263,19 @@ Formato: contexto → decisão → alternativas → consequências. Decisão nov
   - **CI:** dois jobs sequenciais, `test` (`./mvnw test`, sem Docker) e `integration` (`needs: test`, `./mvnw verify`), em `pull_request` para `main` e `workflow_dispatch`.
 - **Consequências:** a suíte ArchUnit (A1–A6) codifica essas regras. Subir `chaos` hoje equivale a `dev`.
 
+## ADR 031 — Escopo: arranjo aberto com quatro papéis e consumidores da API
+
+- **Data:** 2026-12-17 · **Status:** aceita (spec e PRD v1.2) · **Origem:** grilling de escopo; ver `docs/ESCOPO.md`
+- **Contexto:** a v1.1 misturava arranjo fechado (comprador e lojista com conta dentro) com elementos de arranjo aberto (bandeira simulada, códigos Visa de chargeback), não dizia quem consome a API e deixava "pagamento de fatura" fora, o que faz o `credit_used` nunca voltar.
+- **Decisão:**
+  - O AetherPay é emissor, credenciadora, PSP Pix e emissor fiscal em nome do lojista, num **arranjo aberto com bandeira simulada**. Transação entre comprador e lojista AetherPay é *on-us*.
+  - **Nota fiscal:** o emitente é o lojista; o AetherPay emite em nome dele (certificado simulado).
+  - **Pagamento de fatura** entra na Onda 2: a partir da conta CHECKING, total ou parcial, libera limite; sem juros, rotativo ou IOF.
+  - **Consumidores da API:** app do comprador e sistema do lojista são clientes OAuth2 (client credentials) no Keycloak; um lojista não acessa dado de outro. Entra na Onda 2, junto da idempotência HTTP. Webhook assinado (HMAC) para o lojista sai do outbox na Onda 3, junto do portal de documentação da API no GitHub Pages (OpenAPI + guias).
+  - **Onda 5 (mar–abr/2027, extensão):** cartão de outro banco no lojista AetherPay, cartão AetherPay em loja de outra adquirente e Pix enviado. Emissor e adquirente externos ficam no simulador.
+- **Alternativas:** só arranjo fechado (descartada: bandeira e chargeback Visa perderiam sentido); reposicionar como gateway tipo Woovi com o emissor simulado (descartada: tira a fatura e o limite do produto, que são parte do objetivo de estudo).
+- **Consequências:** spec e PRD v1.2 ganham o ator "cliente da API", RF-19 a RF-23, a Onda 5 e um Fora de Escopo sem "pagamento de fatura" e sem "autenticação de clientes da API". Ainda por fazer, cada um na sua feature: Keycloak no Compose (dependência justificada no PR) e estados/lançamentos de pagamento de fatura e Pix enviado (risco Crítico, ADR própria).
+
 ## Pendentes
 
 - Formato do corpo de erro (Problem Details?): decidir na primeira feature que retornar erro.
