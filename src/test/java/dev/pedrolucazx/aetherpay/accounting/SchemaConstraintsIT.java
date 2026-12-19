@@ -220,12 +220,11 @@ class SchemaConstraintsIT extends MySqlIntegrationIT {
 		}
 	}
 
-	private static void assertRejected(Connection connection, String sql, String constraintName) {
-		assertThatThrownBy(() -> {
-			try (Statement statement = connection.createStatement()) {
-				statement.executeUpdate(sql);
-			}
-		}).isInstanceOf(SQLException.class)
-				.hasMessageContaining(constraintName);
+	private static void assertRejected(Connection connection, String sql, String constraintName) throws SQLException {
+		try (Statement statement = connection.createStatement()) {
+			assertThatThrownBy(() -> statement.executeUpdate(sql))
+					.isInstanceOf(SQLException.class)
+					.hasMessageContaining(constraintName);
+		}
 	}
 }

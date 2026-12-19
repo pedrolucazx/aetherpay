@@ -57,19 +57,17 @@ class LedgerAppendOnlyIT extends MySqlIntegrationIT {
 		try (Connection connection = dataSource.getConnection()) {
 			insertEntry(connection, accountId, key, 100, 1, null);
 
-			assertThatThrownBy(() -> {
-				try (Statement st = connection.createStatement()) {
-					st.executeUpdate("UPDATE ledger_entries SET description = 'mudou' WHERE posting_key = '" + key + "'");
-				}
-			}).isInstanceOf(SQLException.class)
-					.satisfies(ex -> assertThat(((SQLException) ex).getSQLState()).isEqualTo("45000"));
+			try (Statement st = connection.createStatement()) {
+				assertThatThrownBy(() -> st.executeUpdate(
+						"UPDATE ledger_entries SET description = 'mudou' WHERE posting_key = '" + key + "'"))
+						.isInstanceOf(SQLException.class)
+						.satisfies(ex -> assertThat(((SQLException) ex).getSQLState()).isEqualTo("45000"));
 
-			assertThatThrownBy(() -> {
-				try (Statement st = connection.createStatement()) {
-					st.executeUpdate("DELETE FROM ledger_entries WHERE posting_key = '" + key + "'");
-				}
-			}).isInstanceOf(SQLException.class)
-					.satisfies(ex -> assertThat(((SQLException) ex).getSQLState()).isEqualTo("45000"));
+				assertThatThrownBy(() -> st.executeUpdate(
+						"DELETE FROM ledger_entries WHERE posting_key = '" + key + "'"))
+						.isInstanceOf(SQLException.class)
+						.satisfies(ex -> assertThat(((SQLException) ex).getSQLState()).isEqualTo("45000"));
+			}
 
 			try (PreparedStatement ps = connection.prepareStatement(
 					"SELECT description FROM ledger_entries WHERE posting_key = ?")) {
