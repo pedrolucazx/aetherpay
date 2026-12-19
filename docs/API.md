@@ -3,7 +3,7 @@
 Contrato detalhado gerado pelo SpringDoc a partir do código:
 
 - `GET /v3/api-docs` — OpenAPI JSON
-- `GET /swagger-ui.html` — Swagger UI
+- `GET /docs` — Swagger UI
 
 Este arquivo guarda as regras transversais que o OpenAPI não expressa.
 

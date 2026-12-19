@@ -21,7 +21,7 @@ Bootstrap: Java 21 + Spring Boot, `GET /health`, módulo `accounting` (`/account
 ```bash
 cp .env.example .env                           # obrigatório antes do spring-boot:run: MYSQL_PASSWORD não tem default no código
 docker compose --profile dev up -d --wait      # MySQL 8, Redis 7.2 e Kafka 3.7 (KRaft) saudáveis
-./mvnw spring-boot:run                         # sobe em :8080 (/health, /swagger-ui.html)
+./mvnw spring-boot:run                         # sobe em :8080 (/health, Swagger em /docs)
 docker compose --profile dev down -v           # derruba e limpa os volumes
 
 ./mvnw test      # unitários + ArchUnit, sem Docker
