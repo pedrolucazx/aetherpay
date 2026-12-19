@@ -28,12 +28,7 @@ import dev.pedrolucazx.aetherpay.accounting.domain.AccountKind;
 import dev.pedrolucazx.aetherpay.accounting.domain.Balance;
 import dev.pedrolucazx.aetherpay.accounting.domain.LedgerEntry;
 
-/**
- * Garante o contrato de schema/configuração do MySQL: sessão UTC, collation bin, tipos da spec
- * e todos os CHECKs [Δ] de {@code accounts}/{@code balance_records} (research D6/D11).
- */
 class SchemaConstraintsIT extends MySqlIntegrationIT {
-
 	@Autowired DataSource dataSource;
 
 	@Test
@@ -43,7 +38,7 @@ class SchemaConstraintsIT extends MySqlIntegrationIT {
 				ResultSet rs = statement.executeQuery(
 						"SELECT @@global.time_zone, @@session.time_zone, @@collation_server")) {
 			assertThat(rs.next()).isTrue();
-			// Servidor em -03:00 de propósito: Hikari força UTC em toda sessão da aplicação.
+
 			assertThat(rs.getString(1)).isEqualTo("-03:00");
 			assertThat(rs.getString(2)).isEqualTo("+00:00");
 			assertThat(rs.getString(3)).isEqualTo("utf8mb4_bin");

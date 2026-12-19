@@ -18,13 +18,8 @@ import dev.pedrolucazx.aetherpay.accounting.repository.AccountMapper;
 import dev.pedrolucazx.aetherpay.accounting.repository.BalanceMapper;
 import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
 
-/**
- * Porta pública de contas (FR-016). Abertura idempotente por {@code external_id} UNIQUE (ADR 032):
- * INSERT primeiro; mesma carga devolve a existente, carga divergente é conflito. Sem I/O externo.
- */
 @Service
 public class AccountService {
-
 	private static final Logger log = LoggerFactory.getLogger(AccountService.class);
 	private static final int MAX_PAGE = 10_000;
 	private static final int MAX_SIZE = 200;
@@ -58,8 +53,7 @@ public class AccountService {
 				log.error("DuplicateKeyException inesperada ao criar conta", ex);
 				throw ex;
 			}
-			// Leitura corrente: um chamador com snapshot REPEATABLE READ antigo não veria o commit
-			// concorrente numa leitura consistente (research D9).
+
 			Account existing = accountMapper.findByExternalIdForShare(command.externalId());
 			if (existing == null) {
 				log.error("Duplicata de external_id sem conta visível: {}", command.externalId());

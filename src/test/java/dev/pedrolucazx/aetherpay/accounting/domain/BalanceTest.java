@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.Test;
 
 class BalanceTest {
-
 	private static Balance balance(long available, long limit, long used, long reserved) {
 		return new Balance(1L, available, limit, used, reserved, 0L);
 	}

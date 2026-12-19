@@ -2,7 +2,6 @@ package dev.pedrolucazx.aetherpay.accounting.domain;
 
 import java.util.regex.Pattern;
 
-/** Conta do plano de contas. Criada por {@link #open} com validação; restaurada do banco pelo construtor. */
 public record Account(
 		Long id,
 		String externalId,
@@ -12,7 +11,6 @@ public record Account(
 		AccountStatus status,
 		Integer statementClosingDay,
 		Integer statementDueDay) {
-
 	private static final Pattern EXTERNAL_ID = Pattern.compile("[A-Za-z0-9._:-]{1,64}");
 	private static final int MAX_OWNER_ID = 64;
 
@@ -39,7 +37,6 @@ public record Account(
 				statementClosingDay, statementDueDay);
 	}
 
-	/** Única validação de externalId (abertura e consultas): regex do padrão, sem "." nem "..". */
 	public static String requireValidExternalId(String externalId) {
 		if (externalId == null || !EXTERNAL_ID.matcher(externalId).matches()
 				|| externalId.equals(".") || externalId.equals("..")) {

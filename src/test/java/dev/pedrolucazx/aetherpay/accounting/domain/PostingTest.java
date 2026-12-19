@@ -9,7 +9,6 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class PostingTest {
-
 	private static Leg leg(String key, long accountId, EntryType side, long amount, OperationType op) {
 		return new Leg(key, accountId, side, amount, op);
 	}

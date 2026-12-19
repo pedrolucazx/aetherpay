@@ -18,9 +18,7 @@ import dev.pedrolucazx.aetherpay.accounting.domain.AccountKind;
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountStatus;
 import dev.pedrolucazx.aetherpay.accounting.domain.SystemCode;
 
-/** FR-002 / T024: banco novo pós-Flyway tem exatamente as 5 contas SYSTEM ativas, saldo zero. */
 class SystemSeedIT extends MySqlIntegrationIT {
-
 	@Autowired DataSource dataSource;
 
 	@Test

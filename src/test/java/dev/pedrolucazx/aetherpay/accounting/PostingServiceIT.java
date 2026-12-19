@@ -35,7 +35,6 @@ import dev.pedrolucazx.aetherpay.accounting.service.PostingResult;
 import dev.pedrolucazx.aetherpay.accounting.service.PostingService;
 
 class PostingServiceIT extends MySqlIntegrationIT {
-
 	private static final AtomicLong SEQ = new AtomicLong();
 
 	@Autowired PostingService postingService;
@@ -223,7 +222,6 @@ class PostingServiceIT extends MySqlIntegrationIT {
 		long clearing = systemAccountId(SystemCode.PIX_CLEARING);
 		long checking1 = newAccount(AccountKind.CHECKING);
 
-		// (1) mesmo par de chaves, valor diferente
 		String event1 = eventId();
 		post(event1, clearing, checking1, 100, OperationType.PIX_RECEIPT);
 		long checking1Before = available(checking1);
@@ -233,7 +231,6 @@ class PostingServiceIT extends MySqlIntegrationIT {
 		assertThat(available(checking1)).isEqualTo(checking1Before);
 		assertThat(available(clearing)).isEqualTo(clearingBefore);
 
-		// (2) mesma chave, conta crédito diferente
 		long checking2 = newAccount(AccountKind.CHECKING);
 		String event2 = eventId();
 		post(event2, clearing, checking2, 300, OperationType.PIX_RECEIPT);
@@ -242,7 +239,6 @@ class PostingServiceIT extends MySqlIntegrationIT {
 				.satisfies(ex -> assertCode(ex, ErrorCode.POSTING_KEY_CONFLICT));
 		assertThat(available(checking2)).isEqualTo(checking2Before);
 
-		// (3) parcial: uma perna existente, outra nova
 		long checking3 = newAccount(AccountKind.CHECKING);
 		String event3 = eventId();
 		post(event3, clearing, checking3, 100, OperationType.PIX_RECEIPT);
@@ -253,7 +249,6 @@ class PostingServiceIT extends MySqlIntegrationIT {
 				.satisfies(ex -> assertCode(ex, ErrorCode.POSTING_KEY_CONFLICT));
 		assertThat(available(checking3)).isEqualTo(checking3Before);
 
-		// (4) chaves existentes vindas de posting_ids diferentes
 		long checking4 = newAccount(AccountKind.CHECKING);
 		String event4 = eventId();
 		postingService.post(new PostingCommand(event4, "p1", 1L, null, List.of(
@@ -269,7 +264,6 @@ class PostingServiceIT extends MySqlIntegrationIT {
 				.satisfies(ex -> assertCode(ex, ErrorCode.POSTING_KEY_CONFLICT));
 		assertThat(available(checking4)).isEqualTo(checking4Before);
 
-		// (5) mesmas chaves, contas, valores, operação e origem, mas description diferente
 		long checking5 = newAccount(AccountKind.CHECKING);
 		String event5 = eventId();
 		postingService.post(new PostingCommand(event5, "descrição original", 1L, null, List.of(
@@ -355,7 +349,6 @@ class PostingServiceIT extends MySqlIntegrationIT {
 		long clearing = systemAccountId(SystemCode.PIX_CLEARING);
 		long blockedChecking = newAccountWithStatus(AccountKind.CHECKING, AccountStatus.BLOCKED);
 
-		// Crédito em conta bloqueada é aceito (necessário para estornos) e financia o cenário.
 		post(eventId(), clearing, blockedChecking, 1000, OperationType.PIX_RECEIPT);
 		assertThat(available(blockedChecking)).isEqualTo(1000);
 
@@ -396,7 +389,6 @@ class PostingServiceIT extends MySqlIntegrationIT {
 		assertThat(available(checking)).isZero();
 		long clearingAfter = available(clearing);
 
-		// Débito já gravado: repetir agora falharia na barreira de saldo, mas deve resolver como duplicata.
 		PostingResult afterBalanceChange = postingService.post(debit);
 		assertThat(afterBalanceChange.duplicate()).isTrue();
 		assertThat(afterBalanceChange.postingId()).isEqualTo(original.postingId());
@@ -459,7 +451,6 @@ class PostingServiceIT extends MySqlIntegrationIT {
 		ExecutorService pool = Executors.newSingleThreadExecutor();
 		try {
 			transactionTemplate.executeWithoutResult(status -> {
-				// Fixa o snapshot REPEATABLE READ antes de o lançamento existir.
 				assertThat(ledgerMapper.findPage(checking, 10, 0)).isEmpty();
 				try {
 					Future<PostingResult> winner = pool.submit(() -> postingService.post(command));
@@ -518,7 +509,6 @@ class PostingServiceIT extends MySqlIntegrationIT {
 				.satisfies(ex -> assertCode(ex, ErrorCode.INVALID_POSTING));
 	}
 
-	/** CR-3 / ADR 034: erro de negócio da porta marca a transação do chamador como rollback-only. */
 	@Test
 	void erroDeNegocioMarcaTransacaoDoChamadorComoRollbackOnly() {
 		long emptyChecking = newAccount(AccountKind.CHECKING);
@@ -530,7 +520,7 @@ class PostingServiceIT extends MySqlIntegrationIT {
 			} catch (AccountingException ex) {
 				assertCode(ex, ErrorCode.INSUFFICIENT_FUNDS_OR_LIMIT);
 			}
-			return null; // chamador engole o erro e tenta seguir/commitar na mesma transação
+			return null;
 		})).isInstanceOf(org.springframework.transaction.UnexpectedRollbackException.class);
 	}
 }

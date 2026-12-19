@@ -22,15 +22,9 @@ import dev.pedrolucazx.aetherpay.accounting.repository.AccountMapper;
 import dev.pedrolucazx.aetherpay.accounting.repository.BalanceMapper;
 import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
 
-/**
- * Base dos testes de integração: MySQL 8 real via Testcontainers, Flyway aplicando
- * {@code db/migration}. Cada classe ganha um banco novo (ledger vazio), então as asserções usam
- * deltas por conta e nunca limpam o ledger — o trigger proíbe DELETE/UPDATE (FR-013).
- */
 @SpringBootTest
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 abstract class MySqlIntegrationIT {
-
 	static final MySQLContainer MYSQL = new MySQLContainer("mysql:8.0")
 			.withDatabaseName("aetherpay_init")
 			.withUsername("aetherpay")

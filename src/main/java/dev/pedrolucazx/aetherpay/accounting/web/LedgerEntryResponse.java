@@ -5,7 +5,6 @@ import java.time.ZoneOffset;
 
 import dev.pedrolucazx.aetherpay.accounting.service.LedgerEntryView;
 
-/** Representação HTTP de uma perna do ledger; {@code createdAt} em ISO-8601 UTC. */
 public record LedgerEntryResponse(
 		String entryUuid,
 		String postingId,
@@ -16,7 +15,6 @@ public record LedgerEntryResponse(
 		long balanceAfterCents,
 		String description,
 		Instant createdAt) {
-
 	public static LedgerEntryResponse from(LedgerEntryView view) {
 		return new LedgerEntryResponse(
 				view.entryUuid(),

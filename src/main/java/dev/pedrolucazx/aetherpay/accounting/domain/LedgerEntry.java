@@ -2,7 +2,6 @@ package dev.pedrolucazx.aetherpay.accounting.domain;
 
 import java.time.LocalDateTime;
 
-/** Perna imutável do ledger. Sem {@code updated_at}: a linha nunca muda. */
 public record LedgerEntry(
 		Long id,
 		String entryUuid,

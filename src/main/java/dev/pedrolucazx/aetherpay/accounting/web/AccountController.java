@@ -21,7 +21,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 @RequestMapping("/accounts")
 @Tag(name = "Contas", description = "Plano de contas do módulo accounting")
 public class AccountController {
-
 	private final AccountService accountService;
 
 	public AccountController(AccountService accountService) {

@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import org.junit.jupiter.api.Test;
 
 class AccountTest {
-
 	@Test
 	void checkingValidoPassa() {
 		var account = Account.open("acc-1", "cli-1", AccountKind.CHECKING, null, null, null);

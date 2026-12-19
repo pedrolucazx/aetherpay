@@ -4,9 +4,7 @@ import java.util.Locale;
 
 import org.springframework.dao.DuplicateKeyException;
 
-/** Identifica a constraint UNIQUE que causou {@link DuplicateKeyException} no MySQL 8. */
 final class DuplicateKeyConstraints {
-
 	private DuplicateKeyConstraints() {
 	}
 

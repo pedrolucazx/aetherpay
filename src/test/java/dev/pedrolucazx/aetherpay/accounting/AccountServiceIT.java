@@ -41,7 +41,6 @@ import dev.pedrolucazx.aetherpay.accounting.service.PostingService;
 import dev.pedrolucazx.aetherpay.accounting.service.PostingResult;
 
 class AccountServiceIT extends MySqlIntegrationIT {
-
 	@Autowired AccountService accountService;
 	@Autowired PostingService postingService;
 	@Autowired DataSource dataSource;
@@ -237,7 +236,6 @@ class AccountServiceIT extends MySqlIntegrationIT {
 		ExecutorService pool = Executors.newSingleThreadExecutor();
 		try {
 			transactionTemplate.executeWithoutResult(status -> {
-				// Fixa o snapshot REPEATABLE READ antes de a conta existir.
 				assertThat(accountMapper.findByExternalId(id)).isNull();
 				try {
 					Future<AccountView> winner = pool.submit(() -> accountService.create(command));
@@ -464,7 +462,7 @@ class AccountServiceIT extends MySqlIntegrationIT {
 					.map(AccountView.class::cast)
 					.filter(AccountView::created)
 					.count()).isEqualTo(1);
-			// Threads com o mesmo payload do vencedor viram replay idempotente; o payload divergente conflita.
+
 			assertThat(outcomes.stream().filter(AccountView.class::isInstance)
 					.map(AccountView.class::cast)
 					.filter(view -> !view.created())

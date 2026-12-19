@@ -2,11 +2,6 @@ package dev.pedrolucazx.aetherpay.accounting.domain;
 
 import java.util.Set;
 
-/**
- * Estado de saldo de uma conta. Imutável: {@link #apply} devolve o próximo estado mais o
- * {@code balanceAfterCents} da perna. Barreira de saldo depende do tipo, por isso vive aqui e não
- * num CHECK do banco (research D3).
- */
 public record Balance(
 		long accountId,
 		long availableCents,
@@ -14,7 +9,6 @@ public record Balance(
 		long creditUsedCents,
 		long creditReservedCents,
 		long version) {
-
 	private static final Set<OperationType> MERCHANT_NEGATIVE_OPERATIONS = Set.of(
 			OperationType.CHARGEBACK_CLAWBACK,
 			OperationType.CHARGEBACK_FEE,

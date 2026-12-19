@@ -2,7 +2,6 @@ package dev.pedrolucazx.aetherpay.accounting.web;
 
 import dev.pedrolucazx.aetherpay.accounting.service.AccountView;
 
-/** Representação HTTP de uma conta; valores em centavos inteiros, campos inaplicáveis ao tipo nulos. */
 public record AccountResponse(
 		String externalId,
 		String ownerExternalId,
@@ -14,7 +13,6 @@ public record AccountResponse(
 		Long creditReservedCents,
 		Integer statementClosingDay,
 		Integer statementDueDay) {
-
 	public static AccountResponse from(AccountView view) {
 		return new AccountResponse(
 				view.externalId(),

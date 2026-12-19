@@ -30,14 +30,7 @@ import dev.pedrolucazx.aetherpay.accounting.service.PostingCommand;
 import dev.pedrolucazx.aetherpay.accounting.service.PostingResult;
 import dev.pedrolucazx.aetherpay.accounting.service.PostingService;
 
-/**
- * CR-1 / ADR 034: o replay classifica pelas {@code posting_key} (lock de registro) e {@code leg_count};
- * nunca lê {@code idx_ledger_posting} travando, então não segura next-key/gap lock nesse índice até o
- * commit do chamador. A pré-checagem sem lock evita o INSERT duplicado (que deixaria X no supremum de
- * {@code PRIMARY}), então o replay só segura locks de registro e um INSERT novo concorrente não espera.
- */
 class PostingReplayLockIT extends MySqlIntegrationIT {
-
 	@Autowired PostingService postingService;
 	@Autowired DataSource dataSource;
 	@Autowired TransactionTemplate transactionTemplate;
@@ -72,14 +65,12 @@ class PostingReplayLockIT extends MySqlIntegrationIT {
 			}));
 			assertThat(replayed.await(20, TimeUnit.SECONDS)).isTrue();
 
-			// transação do replay segue aberta: só lock de registro (sem GAP/next-key/supremum)
 			List<String> locks = ledgerLocks();
 			System.out.println("DATA_LOCKS ledger_entries com replay aberto: " + locks);
 			assertThat(locks).as("locks de ledger_entries com o replay aberto: %s", locks)
 					.isNotEmpty()
 					.allMatch(l -> l.contains("REC_NOT_GAP"));
 
-			// lançamento novo em contas disjuntas conclui sem esperar o commit do replay
 			long otherDebit = systemAccountId(SystemCode.FEE_REVENUE);
 			long otherCredit = newAccount(AccountKind.MERCHANT);
 			Future<PostingResult> fresh = pool.submit(() -> postingService.post(
@@ -96,7 +87,6 @@ class PostingReplayLockIT extends MySqlIntegrationIT {
 		}
 	}
 
-	/** Visibilidade parcial (d,c visíveis; e não): conflito direto, sem leitura travante de chave ausente. */
 	@Test
 	void replayComPernaExtraFalhaSemGapLock() throws Exception {
 		long clearing = systemAccountId(SystemCode.PIX_CLEARING);
@@ -132,7 +122,6 @@ class PostingReplayLockIT extends MySqlIntegrationIT {
 						return null;
 					});
 				} catch (org.springframework.transaction.UnexpectedRollbackException expected) {
-					// erro de negócio marca rollback-only (contrato da porta)
 				}
 			});
 			assertThat(failed.await(20, TimeUnit.SECONDS)).isTrue();

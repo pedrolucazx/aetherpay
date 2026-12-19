@@ -18,7 +18,6 @@ import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
 
 @SpringBootTest
 class AetherpayApplicationTests {
-
 	@Autowired Environment environment;
 
 	@MockitoBean AccountMapper accountMapper;
@@ -29,7 +28,6 @@ class AetherpayApplicationTests {
 	void contextLoads() {
 	}
 
-	/** TA-5: o perfil de teste soma ao application.properties principal, nao o sombreia. */
 	@Test
 	void mainConfigIsLoadedAlongsideTestProfile() {
 		assertThat(environment.getActiveProfiles()).contains("test");
@@ -37,7 +35,6 @@ class AetherpayApplicationTests {
 		assertThat(environment.getProperty("springdoc.api-docs.enabled")).isEqualTo("true");
 	}
 
-	/** SF-4/SF-5: sem senha default no codigo; .env local e opcional e carregado pelo Boot. */
 	@Test
 	void mainConfigHasNoPasswordDefaultAndImportsOptionalDotEnv() throws IOException {
 		var main = PropertiesLoaderUtils.loadProperties(new ClassPathResource("application.properties"));

@@ -13,9 +13,7 @@ services:
       - --innodb-lock-wait-timeout=3
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_bin
-      # createdAt da API é UTC: fixa a sessão/servidor para não herdar o TZ do host.
       - --default-time-zone=+00:00
-      # MySQL 8.0 liga binlog por padrão e MYSQL_USER não tem SUPER: triggers da V2 exigem o flag.
       - --log-bin-trust-function-creators=1
     healthcheck:
       test: ["CMD-SHELL", 'mysqladmin ping -h 127.0.0.1 -uroot -p"$${MYSQL_ROOT_PASSWORD}" --silent']

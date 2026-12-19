@@ -16,17 +16,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountingException;
 import dev.pedrolucazx.aetherpay.accounting.domain.ErrorCode;
 
-/**
- * Advice do módulo accounting (ADR 033): Problem Details RFC 9457 com propriedade extra {@code code}.
- * {@code detail} é sempre mensagem de domínio/genérica em português, nunca SQL, stack ou classe.
- * Registrado sem escopo de controller: 405/415 são resolvidos quando nenhum handler foi escolhido
- * ({@code HandlerMethod == null}), e advice restrito por pacote não é consultado nesse caso.
- * Também garante que {@link AccountingException} lançada via porta pública por controller de outro
- * módulo saia como Problem Details + {@code code}.
- */
 @RestControllerAdvice
 public class AccountExceptionHandler {
-
 	@ExceptionHandler(AccountingException.class)
 	public ResponseEntity<ProblemDetail> handleAccounting(AccountingException ex) {
 		HttpStatus status = statusOf(ex.code());

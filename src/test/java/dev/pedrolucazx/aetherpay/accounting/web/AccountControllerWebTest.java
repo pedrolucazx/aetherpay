@@ -37,7 +37,6 @@ import dev.pedrolucazx.aetherpay.accounting.service.OperationType;
 
 @WebMvcTest(AccountController.class)
 class AccountControllerWebTest {
-
 	@Autowired MockMvc mockMvc;
 
 	@MockitoBean AccountService accountService;

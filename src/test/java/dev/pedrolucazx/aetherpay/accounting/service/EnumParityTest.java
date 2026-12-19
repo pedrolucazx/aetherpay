@@ -6,9 +6,7 @@ import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 
-/** Conflicts #1 / ADR 034: enums espelho em {@code service/} idênticos em constantes e ordem aos de {@code domain/}. */
 class EnumParityTest {
-
 	private static String[] names(Enum<?>[] values) {
 		return Arrays.stream(values).map(Enum::name).toArray(String[]::new);
 	}

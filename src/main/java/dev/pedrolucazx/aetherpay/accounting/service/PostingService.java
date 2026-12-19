@@ -28,15 +28,8 @@ import dev.pedrolucazx.aetherpay.accounting.repository.AccountRef;
 import dev.pedrolucazx.aetherpay.accounting.repository.BalanceMapper;
 import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
 
-/**
- * Porta pública de lançamento em partidas dobradas (FR-016). Transação REQUIRED: junta-se à do
- * chamador e nunca abre I/O externo. Idempotência por {@code posting_key}: pré-checagem sem lock; chave
- * visível = classifica sem INSERT; senão INSERT-first e classifica em {@link DuplicateKeyException} —
- * nunca lê travando chave inexistente antes do INSERT (ADR 034).
- */
 @Service
 public class PostingService {
-
 	private static final Logger log = LoggerFactory.getLogger(PostingService.class);
 
 	private final AccountMapper accountMapper;
@@ -78,13 +71,9 @@ public class PostingService {
 			balances.put(balance.accountId(), balance);
 		}
 
-		// Pré-checagem sem lock: chave visível = replay/conflito, classifica só com lock de registro e
-		// nem tenta o INSERT (a duplicata deixaria X no supremum até o commit do chamador, ADR 034).
 		List<String> keys = posting.legs().stream().map(posting::postingKey).toList();
 		List<LedgerEntry> visible = ledgerMapper.findEntriesByPostingKeys(keys);
 		if (!visible.isEmpty()) {
-			// Visibilidade parcial = chave pedida que não faz parte do original (cada lançamento é
-			// commitado atômico): conflito direto, sem leitura travante de chave ausente (gap lock).
 			if (visible.size() != keys.size()) {
 				throw conflict(null);
 			}
@@ -111,8 +100,6 @@ public class PostingService {
 						applied.balanceAfterCents(), posting.description(), posting.legs().size(), null));
 			}
 		} catch (AccountingException ex) {
-			// Repetição de um lançamento já efetivado continua idempotente mesmo se saldo/status
-			// deixaram de permitir a regra de negócio depois da gravação original.
 			PostingResult replay = resolveExisting(posting, command, ex, false);
 			if (replay != null) {
 				return replay;
@@ -145,11 +132,6 @@ public class PostingService {
 		return new PostingResult(postingId, false, appliedLegs);
 	}
 
-	/**
-	 * Confirma se as chaves pedidas correspondem exatamente ao lançamento original (mesmo
-	 * {@code posting_id}, todas as pernas originais e mesmo conteúdo). {@code mustResolve=false}
-	 * devolve {@code null} quando nenhuma chave existe, para o chamador relançar o erro de negócio.
-	 */
 	private PostingResult resolveExisting(Posting posting, PostingCommand command, Throwable cause,
 			boolean mustResolve) {
 		List<String> keys = posting.legs().stream().map(posting::postingKey).toList();
@@ -164,9 +146,7 @@ public class PostingService {
 		if (existing.size() != keys.size()) {
 			throw conflict(cause);
 		}
-		// Replay exato = todas as chaves pedidas existem, mesmo posting_id e leg_count == nº de pernas
-		// pedidas (o lançamento original não tem pernas além destas). Sem leitura por posting_id:
-		// idx_ledger_posting não é único e FOR SHARE nele seguraria gap lock até o commit (ADR 034).
+
 		String originalPostingId = existing.get(0).postingId();
 		if (originalPostingId == null) {
 			throw conflict(cause);

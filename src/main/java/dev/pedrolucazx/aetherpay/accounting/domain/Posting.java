@@ -5,14 +5,12 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Lançamento balanceado de um mesmo evento: valida as invariantes da spec §4.0 (research D3). */
 public record Posting(
 		String eventId,
 		String description,
 		Long transactionId,
 		Long pixReceiptId,
 		List<Leg> legs) {
-
 	private static final int MAX_POSTING_KEY = 160;
 	private static final int MAX_DESCRIPTION = 255;
 	private static final Pattern KEY_ID = Pattern.compile("[A-Za-z0-9._-]+");

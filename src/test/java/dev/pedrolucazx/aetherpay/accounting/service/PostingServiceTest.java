@@ -28,7 +28,6 @@ import dev.pedrolucazx.aetherpay.accounting.repository.BalanceMapper;
 import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
 
 class PostingServiceTest {
-
 	private static final long DEBIT_ACCOUNT = 1L;
 	private static final long CREDIT_ACCOUNT = 2L;
 	private static final String EVENT = "evt-1";

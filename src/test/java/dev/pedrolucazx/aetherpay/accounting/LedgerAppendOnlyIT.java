@@ -17,9 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountKind;
 
-/** FR-013: ledger append-only também no banco (triggers BEFORE UPDATE/DELETE abortam com SQLSTATE 45000). */
 class LedgerAppendOnlyIT extends MySqlIntegrationIT {
-
 	@Autowired DataSource dataSource;
 
 	private long accountId() {
@@ -88,14 +86,11 @@ class LedgerAppendOnlyIT extends MySqlIntegrationIT {
 	void insertContinuaFuncionandoEConstraintsRejeitamValorZeroOuOrigemInvalida() throws Exception {
 		long accountId = accountId();
 		try (Connection connection = dataSource.getConnection()) {
-			// INSERT válido continua permitido.
 			insertEntry(connection, accountId, "ok-" + UUID.randomUUID(), 10, 1, null);
 
-			// amount_cents = 0 viola ck_ledger_amount.
 			assertThatThrownBy(() -> insertEntry(connection, accountId, "zero-" + UUID.randomUUID(), 0, 1, null))
 					.isInstanceOf(SQLException.class);
 
-			// Origem ausente (ambos nulos) e dupla violam ck_ledger_ref.
 			assertThatThrownBy(() -> insertEntry(connection, accountId, "sem-origem-" + UUID.randomUUID(), 10, 0, null))
 					.isInstanceOf(SQLException.class);
 			assertThatThrownBy(() -> insertEntry(connection, accountId, "dupla-origem-" + UUID.randomUUID(), 10, 1, 2))

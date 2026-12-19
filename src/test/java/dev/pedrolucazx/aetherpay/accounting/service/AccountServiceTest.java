@@ -23,7 +23,6 @@ import dev.pedrolucazx.aetherpay.accounting.repository.BalanceMapper;
 import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
 
 class AccountServiceTest {
-
 	private final AccountMapper accountMapper = mock(AccountMapper.class);
 	private final BalanceMapper balanceMapper = mock(BalanceMapper.class);
 	private final LedgerMapper ledgerMapper = mock(LedgerMapper.class);

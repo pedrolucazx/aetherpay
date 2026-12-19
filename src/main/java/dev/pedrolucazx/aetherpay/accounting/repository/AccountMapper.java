@@ -10,12 +10,10 @@ import dev.pedrolucazx.aetherpay.accounting.domain.SystemCode;
 
 @Mapper
 public interface AccountMapper {
-
 	int insert(Account account);
 
 	Account findByExternalId(@Param("externalId") String externalId);
 
-	/** Leitura corrente (FOR SHARE) para o caminho de DuplicateKeyException ver o commit concorrente. */
 	Account findByExternalIdForShare(@Param("externalId") String externalId);
 
 	Account findById(@Param("id") long id);

@@ -32,7 +32,6 @@ import dev.pedrolucazx.aetherpay.accounting.service.PostingService;
 
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class PostingConcurrencyIT extends MySqlIntegrationIT {
-
 	private static final AtomicLong SEQ = new AtomicLong();
 
 	@Autowired PostingService postingService;
@@ -51,10 +50,6 @@ class PostingConcurrencyIT extends MySqlIntegrationIT {
 		return balanceMapper.findByAccountId(accountId).availableCents();
 	}
 
-	/**
-	 * (c) SC-004/ADR 034 achado E1: contas disjuntas e chaves novas em ledger recém-semeado.
-	 * Roda primeiro (@Order(1)) para o ledger estar quase vazio, provando que não há gap lock antes do insert.
-	 */
 	@Test
 	@Order(1)
 	void contasDisjuntasComChavesNovasNaoGeramDeadlock() throws Exception {
@@ -106,7 +101,6 @@ class PostingConcurrencyIT extends MySqlIntegrationIT {
 		}
 	}
 
-	/** (a) SC-002: mesmo lançamento N vezes concorrentemente = 1 cópia, 1 efeito nos saldos. */
 	@Test
 	@Order(2)
 	void mesmoLancamentoConcorrenteTemUmUnicoEfeito() throws Exception {
@@ -148,7 +142,6 @@ class PostingConcurrencyIT extends MySqlIntegrationIT {
 		}
 	}
 
-	/** (b) SC-004: contas sobrepostas em ordens opostas = 0 deadlock e 0 atualização perdida. */
 	@Test
 	@Order(3)
 	void contasSobrepostasEmOrdensOpostasNaoGeramDeadlockNemPerdaDeAtualizacao() throws Exception {
@@ -201,7 +194,6 @@ class PostingConcurrencyIT extends MySqlIntegrationIT {
 		assertThat(ledgerMapper.findPage(accountB, 1000, 0)).hasSize((int) (threads * iterations + 1));
 	}
 
-	/** (d) mesmo eventId com payloads divergentes concorrentes: 1 sucesso, N-1 conflito, saldo só do vencedor. */
 	@Test
 	@Order(4)
 	void mesmoEventIdComPayloadsDivergentesTemUmSucessoERestoConflito() throws Exception {
@@ -246,7 +238,7 @@ class PostingConcurrencyIT extends MySqlIntegrationIT {
 			List<PostingResult> created = results.stream().filter(result -> !result.duplicate()).toList();
 			List<PostingResult> replays = results.stream().filter(PostingResult::duplicate).toList();
 			assertThat(created).hasSize(1);
-			// Threads com o mesmo payload do vencedor viram replay idempotente; o payload divergente conflita.
+
 			assertThat(results).hasSize(threads / 2);
 			assertThat(replays).hasSize(threads / 2 - 1);
 			assertThat(results).allSatisfy(result -> {
