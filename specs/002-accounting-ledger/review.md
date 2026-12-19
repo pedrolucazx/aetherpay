@@ -47,3 +47,29 @@ independentes da Phase 6 (T042) ficam nas seções finais quando executadas.
     sem ERRO 1419); `compose.yaml` não alterado.
 - `./mvnw test` unitário: `Tests run: 54, Failures: 0, Errors: 0` (inclui `BalanceTest`,
   `PostingTest`, `AccountTest`, `EnumParityTest`, `ArchitectureRulesTest` 6/6).
+
+## TDD — US2 (T024–T031)
+
+### RED — testes de seed, conta e HTTP (T024, T025, T026)
+
+- `./mvnw test` (2026-12-19T15:16, antes da implementação): `testCompile` **BUILD FAILURE** —
+  `cannot find symbol: class AccountView / CreateAccountCommand / AccountService / AccountController`
+  em `AccountServiceIT` e `AccountControllerWebTest`.
+
+### GREEN — AccountService, controller e advice (T028–T031)
+
+- `./mvnw test` (15:17): 2 falhas iniciais em `AccountControllerWebTest`:
+  1. restub `when(...)` em `postDiaFora...` invocava o stub anterior (troca para `doThrow(...).when(...)`);
+  2. `ProblemDetail` do Spring 7 não serializa `type` por padrão — handler passou a definir
+     `type = about:blank` explicitamente (RFC 9457/contrato).
+- `./mvnw test` (15:18): **BUILD SUCCESS** — `Tests run: 62, Failures: 0, Errors: 0`
+  (inclui `AccountControllerWebTest` 8/8, `ArchitectureRulesTest` 6/6).
+- Confirmado no Boot 4.2 (`spring-boot-webmvc-4.2.0.jar`): propriedade
+  `spring.mvc.problemdetails.enabled` existe; o advice do módulo trata diretamente
+  `HttpMessageNotReadableException` e `MethodArgumentTypeMismatchException` sem depender dela.
+- `./mvnw verify` (15:19): **BUILD SUCCESS** — `Tests run: 28, Failures: 0, Errors: 0`
+  - `SystemSeedIT`: 2/2 (5 contas SYSTEM ativas, uma por código, saldo zero, owner nulo).
+  - `AccountServiceIT`: 9/9 (CHECKING/MERCHANT/CREDIT_CARD, idempotência por externalId,
+    conflito 409 para payload divergente, prefixo `SYSTEM:` existente, `kind=SYSTEM` rejeitado,
+    corrida de 2 criações → 1 conta/1 saldo, `systemAccountId`, `balance`).
+  - ITs de US1 seguem verdes; `ArchitectureRulesTest` verde.

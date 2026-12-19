@@ -1,0 +1,123 @@
+package dev.pedrolucazx.aetherpay.accounting.service;
+
+import java.util.Objects;
+
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import dev.pedrolucazx.aetherpay.accounting.domain.Account;
+import dev.pedrolucazx.aetherpay.accounting.domain.AccountingException;
+import dev.pedrolucazx.aetherpay.accounting.domain.Balance;
+import dev.pedrolucazx.aetherpay.accounting.domain.ErrorCode;
+import dev.pedrolucazx.aetherpay.accounting.repository.AccountMapper;
+import dev.pedrolucazx.aetherpay.accounting.repository.BalanceMapper;
+import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
+
+/**
+ * Porta pública de contas (FR-016). Abertura idempotente por {@code external_id} UNIQUE (ADR 032):
+ * INSERT primeiro; mesma carga devolve a existente, carga divergente é conflito. Sem I/O externo.
+ */
+@Service
+public class AccountService {
+
+	private final AccountMapper accountMapper;
+	private final BalanceMapper balanceMapper;
+	private final LedgerMapper ledgerMapper;
+
+	public AccountService(AccountMapper accountMapper, BalanceMapper balanceMapper, LedgerMapper ledgerMapper) {
+		this.accountMapper = accountMapper;
+		this.balanceMapper = balanceMapper;
+		this.ledgerMapper = ledgerMapper;
+	}
+
+	@Transactional
+	public AccountView create(CreateAccountCommand command) {
+		if (command == null) {
+			throw new AccountingException(ErrorCode.VALIDATION_ERROR, "Comando obrigatório.");
+		}
+		dev.pedrolucazx.aetherpay.accounting.domain.AccountKind domainKind = command.kind() == null
+				? null
+				: dev.pedrolucazx.aetherpay.accounting.domain.AccountKind.valueOf(command.kind().name());
+		Account account = Account.open(command.externalId(), command.ownerExternalId(), domainKind,
+				command.creditLimitCents(), command.statementClosingDay(), command.statementDueDay());
+
+		try {
+			accountMapper.insert(account);
+		} catch (DuplicateKeyException ex) {
+			Account existing = accountMapper.findByExternalId(command.externalId());
+			if (existing == null) {
+				throw new AccountingException(ErrorCode.EXTERNAL_ID_CONFLICT,
+						"Não foi possível confirmar a conta existente para este externalId.");
+			}
+			Balance existingBalance = balanceMapper.findByAccountId(existing.id());
+			if (!samePayload(existing, existingBalance, command, domainKind)) {
+				throw new AccountingException(ErrorCode.EXTERNAL_ID_CONFLICT,
+						"Já existe conta com este externalId e dados diferentes.");
+			}
+			return toView(existing, existingBalance, false);
+		}
+
+		Account saved = accountMapper.findByExternalId(command.externalId());
+		long creditLimit = domainKind == dev.pedrolucazx.aetherpay.accounting.domain.AccountKind.CREDIT_CARD
+				? command.creditLimitCents()
+				: 0L;
+		balanceMapper.insert(new Balance(saved.id(), 0L, creditLimit, 0L, 0L, 0L));
+		return toView(saved, new Balance(saved.id(), 0L, creditLimit, 0L, 0L, 0L), true);
+	}
+
+	@Transactional(readOnly = true)
+	public long systemAccountId(SystemCode code) {
+		if (code == null) {
+			throw new AccountingException(ErrorCode.VALIDATION_ERROR, "Código de conta de sistema obrigatório.");
+		}
+		Long id = accountMapper.findSystemAccountId(
+				dev.pedrolucazx.aetherpay.accounting.domain.SystemCode.valueOf(code.name()));
+		if (id == null) {
+			throw new AccountingException(ErrorCode.ACCOUNT_NOT_FOUND, "Conta de sistema inexistente.");
+		}
+		return id;
+	}
+
+	@Transactional(readOnly = true)
+	public BalanceView balance(long accountId) {
+		Balance balance = balanceMapper.findByAccountId(accountId);
+		if (balance == null) {
+			throw new AccountingException(ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente.");
+		}
+		return new BalanceView(balance.accountId(), balance.availableCents(), balance.creditLimitCents(),
+				balance.creditUsedCents(), balance.creditReservedCents());
+	}
+
+	private static boolean samePayload(Account existing, Balance balance, CreateAccountCommand command,
+			dev.pedrolucazx.aetherpay.accounting.domain.AccountKind domainKind) {
+		if (existing.kind() != domainKind || balance == null) {
+			return false;
+		}
+		boolean expectedLimit = domainKind == dev.pedrolucazx.aetherpay.accounting.domain.AccountKind.CREDIT_CARD
+				? balance.creditLimitCents() == command.creditLimitCents()
+				: balance.creditLimitCents() == 0L;
+		return expectedLimit
+				&& Objects.equals(existing.ownerExternalId(), command.ownerExternalId())
+				&& Objects.equals(existing.statementClosingDay(), command.statementClosingDay())
+				&& Objects.equals(existing.statementDueDay(), command.statementDueDay());
+	}
+
+	private static AccountView toView(Account account, Balance balance, boolean created) {
+		Long available = null;
+		Long creditLimit = null;
+		Long creditUsed = null;
+		Long creditReserved = null;
+		if (account.kind() == dev.pedrolucazx.aetherpay.accounting.domain.AccountKind.CREDIT_CARD) {
+			creditLimit = balance.creditLimitCents();
+			creditUsed = balance.creditUsedCents();
+			creditReserved = balance.creditReservedCents();
+		} else {
+			available = balance.availableCents();
+		}
+		return new AccountView(account.externalId(), account.ownerExternalId(),
+				AccountKind.valueOf(account.kind().name()), account.status().name(),
+				available, creditLimit, creditUsed, creditReserved,
+				account.statementClosingDay(), account.statementDueDay(), created);
+	}
+}
