@@ -73,3 +73,29 @@ independentes da Phase 6 (T042) ficam nas seções finais quando executadas.
     conflito 409 para payload divergente, prefixo `SYSTEM:` existente, `kind=SYSTEM` rejeitado,
     corrida de 2 criações → 1 conta/1 saldo, `systemAccountId`, `balance`).
   - ITs de US1 seguem verdes; `ArchitectureRulesTest` verde.
+
+## TDD — US3 (T032–T036)
+
+### RED — testes de consulta e extrato (T032, T033)
+
+- `./mvnw test` (2026-12-19, antes da implementação): `testCompile` **BUILD FAILURE** —
+  `cannot find symbol` para `LedgerEntryView`, `LedgerPage`, `AccountService.get/ledger`
+  e `AccountControllerWebTest` (GET) em `AccountServiceIT` e `AccountControllerWebTest`.
+
+### GREEN — records, AccountService.get/ledger e controller GET (T034–T036)
+
+- `./mvnw test`: **BUILD SUCCESS** — `Tests run: 68, Failures: 0, Errors: 0`
+  - `AccountControllerWebTest`: 14/14 (+6): `GET /accounts/{id}` 200/404 sem detalhe interno;
+    `GET /accounts/{id}/ledger` 200 `{items,page,size,hasNext}` com `createdAt` ISO-8601 UTC,
+    sem `transactionId`/`pixReceiptId`/`accountId`/`id`; padrão `page=0,size=50`; `page=2,size=10`
+    encaminhados; `page=-1`, `size=0`, `size=201`, `page=abc`, `size=xyz` → 400 `VALIDATION_ERROR`;
+    extrato de conta inexistente → 404 `ACCOUNT_NOT_FOUND`.
+  - `ArchitectureRulesTest` 6/6; `EnumParityTest` 4/4; domínio inalterado.
+- `./mvnw verify`: **BUILD SUCCESS** — `Tests run: 34, Failures: 0, Errors: 0`
+  - `AccountServiceIT`: 15/15 (+6): extrato em ordem `created_at ASC, id ASC` com `amountCents` e
+    `balanceAfterCents` por perna e `postingId`; paginação `size`+`hasNext` sem `COUNT`
+    (concatenação das páginas = extrato completo); cartão usa `creditUsed` como `balanceAfterCents`
+    e `get` expõe limite/usado/reservado; conta sem lançamentos → `items: []`; `get`/`ledger`
+    de conta inexistente → `ACCOUNT_NOT_FOUND`; `page<0`/`size<1`/`size>200` → `VALIDATION_ERROR`.
+  - `SystemSeedIT` 2/2, `PostingServiceIT` 11/11, `PostingConcurrencyIT` 3/3,
+    `LedgerAppendOnlyIT` 2/2, `DatasourceCompatibilityIT` 1/1.

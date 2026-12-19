@@ -4,12 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.time.LocalDateTime;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +29,10 @@ import dev.pedrolucazx.aetherpay.accounting.domain.ErrorCode;
 import dev.pedrolucazx.aetherpay.accounting.service.AccountKind;
 import dev.pedrolucazx.aetherpay.accounting.service.AccountService;
 import dev.pedrolucazx.aetherpay.accounting.service.AccountView;
+import dev.pedrolucazx.aetherpay.accounting.service.EntryType;
+import dev.pedrolucazx.aetherpay.accounting.service.LedgerEntryView;
+import dev.pedrolucazx.aetherpay.accounting.service.LedgerPage;
+import dev.pedrolucazx.aetherpay.accounting.service.OperationType;
 
 @WebMvcTest(AccountController.class)
 class AccountControllerWebTest {
@@ -199,5 +208,124 @@ class AccountControllerWebTest {
 				.andExpect(jsonPath("$.title").isNotEmpty())
 				.andExpect(jsonPath("$.detail").isNotEmpty())
 				.andExpect(jsonPath("$.code").value("EXTERNAL_ID_CONFLICT"));
+	}
+
+	private static LedgerEntryView entry(String suffix, long amount, long after) {
+		return new LedgerEntryView("uuid-" + suffix, "post-" + suffix, "evt-" + suffix + ":c",
+				EntryType.CREDIT, OperationType.PIX_RECEIPT, amount, after, "Recebimento Pix",
+				LocalDateTime.of(2026, 12, 19, 12, 0, 0));
+	}
+
+	@Test
+	void getContaRetorna200ComCorpoDoContrato() throws Exception {
+		when(accountService.get("acc-cartao-001")).thenReturn(view(false));
+
+		MvcResult result = mockMvc.perform(get("/accounts/acc-cartao-001"))
+				.andExpect(status().isOk())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+				.andExpect(jsonPath("$.externalId").value("acc-cartao-001"))
+				.andExpect(jsonPath("$.ownerExternalId").value("cli-123"))
+				.andExpect(jsonPath("$.kind").value("CREDIT_CARD"))
+				.andExpect(jsonPath("$.status").value("ACTIVE"))
+				.andExpect(jsonPath("$.availableBalanceCents").value(nullValue()))
+				.andExpect(jsonPath("$.creditLimitCents").value(500000))
+				.andExpect(jsonPath("$.creditUsedCents").value(0))
+				.andExpect(jsonPath("$.creditReservedCents").value(0))
+				.andExpect(jsonPath("$.statementClosingDay").value(10))
+				.andExpect(jsonPath("$.statementDueDay").value(20))
+				.andReturn();
+
+		assertThat(result.getResponse().getContentAsString()).doesNotContain("created", "\"id\"");
+	}
+
+	@Test
+	void getContaInexistenteRetorna404AccountNotFoundSemDetalheInterno() throws Exception {
+		when(accountService.get("desconhecida")).thenThrow(new AccountingException(
+				ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente."));
+
+		MvcResult result = mockMvc.perform(get("/accounts/desconhecida")).andReturn();
+		assertProblem(result, 404, "ACCOUNT_NOT_FOUND");
+		assertThat(result.getResponse().getContentAsString()).doesNotContain("desconhecida");
+	}
+
+	@Test
+	void getExtratoRetorna200ComPaginacaoECamposDoContrato() throws Exception {
+		when(accountService.ledger("acc-1", 0, 50)).thenReturn(new LedgerPage(
+				List.of(entry("1", 1050L, 1050L)), 0, 50, false));
+
+		MvcResult result = mockMvc.perform(get("/accounts/acc-1/ledger"))
+				.andExpect(status().isOk())
+				.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+				.andExpect(jsonPath("$.items.length()").value(1))
+				.andExpect(jsonPath("$.items[0].entryUuid").value("uuid-1"))
+				.andExpect(jsonPath("$.items[0].postingId").value("post-1"))
+				.andExpect(jsonPath("$.items[0].postingKey").value("evt-1:c"))
+				.andExpect(jsonPath("$.items[0].entryType").value("CREDIT"))
+				.andExpect(jsonPath("$.items[0].operationType").value("PIX_RECEIPT"))
+				.andExpect(jsonPath("$.items[0].amountCents").value(1050))
+				.andExpect(jsonPath("$.items[0].balanceAfterCents").value(1050))
+				.andExpect(jsonPath("$.items[0].description").value("Recebimento Pix"))
+				.andExpect(jsonPath("$.items[0].createdAt").value("2026-12-19T12:00:00Z"))
+				.andExpect(jsonPath("$.page").value(0))
+				.andExpect(jsonPath("$.size").value(50))
+				.andExpect(jsonPath("$.hasNext").value(false))
+				.andReturn();
+
+		verify(accountService).ledger("acc-1", 0, 50);
+		String body = result.getResponse().getContentAsString();
+		assertThat(body).doesNotContain("transactionId", "pixReceiptId", "transaction_id",
+				"pix_receipt_id", "\"accountId\"", "\"id\"");
+	}
+
+	@Test
+	void getExtratoComPageESizeEncaminhaParametros() throws Exception {
+		when(accountService.ledger("acc-1", 2, 10)).thenReturn(new LedgerPage(List.of(), 2, 10, false));
+
+		mockMvc.perform(get("/accounts/acc-1/ledger").param("page", "2").param("size", "10"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(0))
+				.andExpect(jsonPath("$.page").value(2))
+				.andExpect(jsonPath("$.size").value(10))
+				.andExpect(jsonPath("$.hasNext").value(false));
+
+		verify(accountService).ledger("acc-1", 2, 10);
+	}
+
+	@Test
+	void getExtratoComParametrosInvalidosRetorna400ValidationError() throws Exception {
+		doThrow(new AccountingException(ErrorCode.VALIDATION_ERROR, "page deve ser maior ou igual a 0."))
+				.when(accountService).ledger("acc-1", -1, 50);
+		MvcResult pageNegativa = mockMvc.perform(get("/accounts/acc-1/ledger").param("page", "-1"))
+				.andReturn();
+		assertProblem(pageNegativa, 400, "VALIDATION_ERROR");
+
+		doThrow(new AccountingException(ErrorCode.VALIDATION_ERROR, "size deve estar entre 1 e 200."))
+				.when(accountService).ledger("acc-1", 0, 0);
+		MvcResult sizeZero = mockMvc.perform(get("/accounts/acc-1/ledger").param("size", "0"))
+				.andReturn();
+		assertProblem(sizeZero, 400, "VALIDATION_ERROR");
+
+		doThrow(new AccountingException(ErrorCode.VALIDATION_ERROR, "size deve estar entre 1 e 200."))
+				.when(accountService).ledger("acc-1", 0, 201);
+		MvcResult sizeExcessivo = mockMvc.perform(get("/accounts/acc-1/ledger").param("size", "201"))
+				.andReturn();
+		assertProblem(sizeExcessivo, 400, "VALIDATION_ERROR");
+
+		MvcResult pageNaoNumerica = mockMvc.perform(get("/accounts/acc-1/ledger").param("page", "abc"))
+				.andReturn();
+		assertProblem(pageNaoNumerica, 400, "VALIDATION_ERROR");
+
+		MvcResult sizeNaoNumerico = mockMvc.perform(get("/accounts/acc-1/ledger").param("size", "xyz"))
+				.andReturn();
+		assertProblem(sizeNaoNumerico, 400, "VALIDATION_ERROR");
+	}
+
+	@Test
+	void getExtratoDeContaInexistenteRetorna404AccountNotFound() throws Exception {
+		when(accountService.ledger("desconhecida", 0, 50)).thenThrow(new AccountingException(
+				ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente."));
+
+		MvcResult result = mockMvc.perform(get("/accounts/desconhecida/ledger")).andReturn();
+		assertProblem(result, 404, "ACCOUNT_NOT_FOUND");
 	}
 }

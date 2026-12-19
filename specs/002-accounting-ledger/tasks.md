@@ -110,14 +110,14 @@
 
 ### Tests for US3 (escrever primeiro; devem FALHAR)
 
-- [ ] T032 [US3] Estender `TEST/AccountServiceIT.java` (parte consulta): `get` devolve tipo/status/saldos corretos por tipo (cartão: limite/usado/reservado; demais: disponível); `ledger` em ordem `created_at ASC, id ASC`, paginado (`size` + `hasNext` sem `COUNT`), cada item com tipo da perna, valor, operação, `balanceAfterCents` e `postingId`; último `balance_after` = saldo; várias pernas no mesmo instante mantêm ordem estável pelo `id`; conta inexistente → `ACCOUNT_NOT_FOUND`; conta sem lançamentos → `items: []`.
-- [ ] T033 [P] [US3] Estender `TEST/web/AccountControllerWebTest.java`: `GET /accounts/{id}` `200` e `404 ACCOUNT_NOT_FOUND` sem detalhe interno; `GET …/ledger` `200` com `{items, page, size, hasNext}`; `page < 0`, `size < 1` ou `size > 200` ou não numérico → `400 VALIDATION_ERROR`; padrão `page=0`, `size=50`; resposta **não** expõe `transaction_id`/`pix_receipt_id` nem o `BIGINT` interno.
+- [X] T032 [US3] Estender `TEST/AccountServiceIT.java` (parte consulta): `get` devolve tipo/status/saldos corretos por tipo (cartão: limite/usado/reservado; demais: disponível); `ledger` em ordem `created_at ASC, id ASC`, paginado (`size` + `hasNext` sem `COUNT`), cada item com tipo da perna, valor, operação, `balanceAfterCents` e `postingId`; último `balance_after` = saldo; várias pernas no mesmo instante mantêm ordem estável pelo `id`; conta inexistente → `ACCOUNT_NOT_FOUND`; conta sem lançamentos → `items: []`.
+- [X] T033 [P] [US3] Estender `TEST/web/AccountControllerWebTest.java`: `GET /accounts/{id}` `200` e `404 ACCOUNT_NOT_FOUND` sem detalhe interno; `GET …/ledger` `200` com `{items, page, size, hasNext}`; `page < 0`, `size < 1` ou `size > 200` ou não numérico → `400 VALIDATION_ERROR`; padrão `page=0`, `size=50`; resposta **não** expõe `transaction_id`/`pix_receipt_id` nem o `BIGINT` interno.
 
 ### Implementation for US3
 
-- [ ] T034 [P] [US3] Records `LedgerPage`/`LedgerEntryView` em `MAIN/service/` e `LedgerEntryResponse`/`LedgerPageResponse` em `MAIN/web/`.
-- [ ] T035 [US3] `AccountService.get(externalId)` e `AccountService.ledger(externalId, page, size)` (`@Transactional(readOnly = true)`; `size` 1–200, `page ≥ 0`, senão `VALIDATION_ERROR`; `findPage` com `LIMIT size+1 OFFSET page*size`). Faz T032 passar.
-- [ ] T036 [US3] `AccountController`: `GET /accounts/{id}` e `GET /accounts/{id}/ledger?page=&size=` (`@Tag`/`@Operation` em português). Faz T033 passar.
+- [X] T034 [P] [US3] Records `LedgerPage`/`LedgerEntryView` em `MAIN/service/` e `LedgerEntryResponse`/`LedgerPageResponse` em `MAIN/web/`.
+- [X] T035 [US3] `AccountService.get(externalId)` e `AccountService.ledger(externalId, page, size)` (`@Transactional(readOnly = true)`; `size` 1–200, `page ≥ 0`, senão `VALIDATION_ERROR`; `findPage` com `LIMIT size+1 OFFSET page*size`). Faz T032 passar.
+- [X] T036 [US3] `AccountController`: `GET /accounts/{id}` e `GET /accounts/{id}/ledger?page=&size=` (`@Tag`/`@Operation` em português). Faz T033 passar.
 
 **Checkpoint**: as 3 stories independentes e funcionando.
 

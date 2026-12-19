@@ -1,5 +1,6 @@
 package dev.pedrolucazx.aetherpay.accounting.service;
 
+import java.util.List;
 import java.util.Objects;
 
 import org.springframework.dao.DuplicateKeyException;
@@ -10,6 +11,7 @@ import dev.pedrolucazx.aetherpay.accounting.domain.Account;
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountingException;
 import dev.pedrolucazx.aetherpay.accounting.domain.Balance;
 import dev.pedrolucazx.aetherpay.accounting.domain.ErrorCode;
+import dev.pedrolucazx.aetherpay.accounting.domain.LedgerEntry;
 import dev.pedrolucazx.aetherpay.accounting.repository.AccountMapper;
 import dev.pedrolucazx.aetherpay.accounting.repository.BalanceMapper;
 import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
@@ -87,6 +89,59 @@ public class AccountService {
 		}
 		return new BalanceView(balance.accountId(), balance.availableCents(), balance.creditLimitCents(),
 				balance.creditUsedCents(), balance.creditReservedCents());
+	}
+
+	@Transactional(readOnly = true)
+	public AccountView get(String externalId) {
+		if (externalId == null || externalId.isBlank()) {
+			throw new AccountingException(ErrorCode.VALIDATION_ERROR, "externalId obrigatório.");
+		}
+		Account account = accountMapper.findByExternalId(externalId);
+		if (account == null) {
+			throw new AccountingException(ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente.");
+		}
+		Balance balance = balanceMapper.findByAccountId(account.id());
+		if (balance == null) {
+			throw new AccountingException(ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente.");
+		}
+		return toView(account, balance, false);
+	}
+
+	@Transactional(readOnly = true)
+	public LedgerPage ledger(String externalId, int page, int size) {
+		if (page < 0) {
+			throw new AccountingException(ErrorCode.VALIDATION_ERROR, "page deve ser maior ou igual a 0.");
+		}
+		if (size < 1 || size > 200) {
+			throw new AccountingException(ErrorCode.VALIDATION_ERROR, "size deve estar entre 1 e 200.");
+		}
+		if (externalId == null || externalId.isBlank()) {
+			throw new AccountingException(ErrorCode.VALIDATION_ERROR, "externalId obrigatório.");
+		}
+		Account account = accountMapper.findByExternalId(externalId);
+		if (account == null) {
+			throw new AccountingException(ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente.");
+		}
+		List<LedgerEntry> rows = ledgerMapper.findPage(account.id(), size + 1, (long) page * size);
+		boolean hasNext = rows.size() > size;
+		List<LedgerEntryView> items = rows.stream()
+				.limit(size)
+				.map(AccountService::toEntryView)
+				.toList();
+		return new LedgerPage(items, page, size, hasNext);
+	}
+
+	private static LedgerEntryView toEntryView(LedgerEntry entry) {
+		return new LedgerEntryView(
+				entry.entryUuid(),
+				entry.postingId(),
+				entry.postingKey(),
+				EntryType.valueOf(entry.entryType().name()),
+				OperationType.valueOf(entry.operationType().name()),
+				entry.amountCents(),
+				entry.balanceAfterCents(),
+				entry.description(),
+				entry.createdAt());
 	}
 
 	private static boolean samePayload(Account existing, Balance balance, CreateAccountCommand command,

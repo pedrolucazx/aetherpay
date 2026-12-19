@@ -31,10 +31,18 @@ import dev.pedrolucazx.aetherpay.accounting.service.AccountService;
 import dev.pedrolucazx.aetherpay.accounting.service.AccountView;
 import dev.pedrolucazx.aetherpay.accounting.service.BalanceView;
 import dev.pedrolucazx.aetherpay.accounting.service.CreateAccountCommand;
+import dev.pedrolucazx.aetherpay.accounting.service.EntryType;
+import dev.pedrolucazx.aetherpay.accounting.service.LedgerEntryView;
+import dev.pedrolucazx.aetherpay.accounting.service.LedgerPage;
+import dev.pedrolucazx.aetherpay.accounting.service.OperationType;
+import dev.pedrolucazx.aetherpay.accounting.service.PostingCommand;
+import dev.pedrolucazx.aetherpay.accounting.service.PostingService;
+import dev.pedrolucazx.aetherpay.accounting.service.PostingResult;
 
 class AccountServiceIT extends MySqlIntegrationIT {
 
 	@Autowired AccountService accountService;
+	@Autowired PostingService postingService;
 	@Autowired DataSource dataSource;
 
 	private static String externalId(String prefix) {
@@ -249,5 +257,170 @@ class AccountServiceIT extends MySqlIntegrationIT {
 		assertThat(balance.creditUsedCents()).isZero();
 		assertThat(balance.creditReservedCents()).isZero();
 		assertThat(created.created()).isTrue();
+	}
+
+	private PostingResult postPixReceipt(long clearing, long accountId, long amount, String eventId) {
+		return postingService.post(new PostingCommand(eventId, "extrato", 1L, null, List.of(
+				new PostingCommand.Leg("d", clearing, EntryType.DEBIT, amount, OperationType.PIX_RECEIPT),
+				new PostingCommand.Leg("c", accountId, EntryType.CREDIT, amount, OperationType.PIX_RECEIPT))));
+	}
+
+	@Test
+	void extratoListaEmOrdemDeterministicaEPaginadaEValoresPorPerna() {
+		String id = externalId("ext");
+		accountService.create(checking(id));
+		long accountId = accountMapper.findByExternalId(id).id();
+		long clearing = accountService.systemAccountId(
+				dev.pedrolucazx.aetherpay.accounting.service.SystemCode.PIX_CLEARING);
+
+		postPixReceipt(clearing, accountId, 100, externalId("evt"));
+		postPixReceipt(clearing, accountId, 200, externalId("evt"));
+		postPixReceipt(clearing, accountId, 300, externalId("evt"));
+
+		AccountView view = accountService.get(id);
+		assertThat(view.created()).isFalse();
+		assertThat(view.externalId()).isEqualTo(id);
+		assertThat(view.kind().name()).isEqualTo("CHECKING");
+		assertThat(view.status()).isEqualTo("ACTIVE");
+		assertThat(view.availableBalanceCents()).isEqualTo(600L);
+		assertThat(view.creditLimitCents()).isNull();
+		assertThat(view.creditUsedCents()).isNull();
+		assertThat(view.creditReservedCents()).isNull();
+
+		LedgerPage all = accountService.ledger(id, 0, 50);
+		assertThat(all.page()).isZero();
+		assertThat(all.size()).isEqualTo(50);
+		assertThat(all.hasNext()).isFalse();
+		assertThat(all.items()).hasSize(3);
+		assertThat(all.items()).extracting(LedgerEntryView::amountCents).containsExactly(100L, 200L, 300L);
+		assertThat(all.items()).extracting(LedgerEntryView::balanceAfterCents).containsExactly(100L, 300L, 600L);
+		assertThat(all.items()).allSatisfy(item -> {
+			assertThat(item.entryUuid()).isNotBlank();
+			assertThat(item.postingId()).isNotBlank();
+			assertThat(item.postingKey()).endsWith(":c");
+			assertThat(item.entryType()).isEqualTo(EntryType.CREDIT);
+			assertThat(item.operationType()).isEqualTo(OperationType.PIX_RECEIPT);
+			assertThat(item.description()).isEqualTo("extrato");
+			assertThat(item.createdAt()).isNotNull();
+		});
+		assertThat(all.items()).extracting(LedgerEntryView::postingId).doesNotHaveDuplicates();
+		assertThat(all.items().get(2).balanceAfterCents()).isEqualTo(view.availableBalanceCents());
+
+		LedgerPage first = accountService.ledger(id, 0, 2);
+		assertThat(first.page()).isZero();
+		assertThat(first.size()).isEqualTo(2);
+		assertThat(first.hasNext()).isTrue();
+		assertThat(first.items()).extracting(LedgerEntryView::amountCents).containsExactly(100L, 200L);
+
+		LedgerPage second = accountService.ledger(id, 1, 2);
+		assertThat(second.page()).isEqualTo(1);
+		assertThat(second.hasNext()).isFalse();
+		assertThat(second.items()).extracting(LedgerEntryView::amountCents).containsExactly(300L);
+
+		List<LedgerEntryView> concatenated = new ArrayList<>(first.items());
+		concatenated.addAll(second.items());
+		assertThat(concatenated).extracting(LedgerEntryView::entryUuid)
+				.containsExactlyElementsOf(all.items().stream().map(LedgerEntryView::entryUuid).toList());
+	}
+
+	@Test
+	void extratoDeCartaoUsaCreditUsedComoBalanceAfterEGetDoCartaoTemSaldosDeCredito() {
+		String id = externalId("cardext");
+		accountService.create(new CreateAccountCommand(id, "cli-1",
+				dev.pedrolucazx.aetherpay.accounting.service.AccountKind.CREDIT_CARD, 5000L, 10, 20));
+		long cardId = accountMapper.findByExternalId(id).id();
+		long clearing = accountService.systemAccountId(
+				dev.pedrolucazx.aetherpay.accounting.service.SystemCode.PIX_CLEARING);
+
+		postingService.post(new PostingCommand(externalId("evtcard"), "compra cartão", 1L, null, List.of(
+				new PostingCommand.Leg("d", cardId, EntryType.DEBIT, 1200, OperationType.PURCHASE_CAPTURE),
+				new PostingCommand.Leg("c", clearing, EntryType.CREDIT, 1200, OperationType.PURCHASE_CAPTURE))));
+
+		AccountView view = accountService.get(id);
+		assertThat(view.availableBalanceCents()).isNull();
+		assertThat(view.creditLimitCents()).isEqualTo(5000L);
+		assertThat(view.creditUsedCents()).isEqualTo(1200L);
+		assertThat(view.creditReservedCents()).isZero();
+		assertThat(view.statementClosingDay()).isEqualTo(10);
+		assertThat(view.statementDueDay()).isEqualTo(20);
+
+		LedgerPage page = accountService.ledger(id, 0, 50);
+		assertThat(page.items()).hasSize(1);
+		LedgerEntryView item = page.items().get(0);
+		assertThat(item.entryType()).isEqualTo(EntryType.DEBIT);
+		assertThat(item.operationType()).isEqualTo(OperationType.PURCHASE_CAPTURE);
+		assertThat(item.amountCents()).isEqualTo(1200L);
+		assertThat(item.balanceAfterCents()).isEqualTo(1200L);
+		assertThat(page.items().get(page.items().size() - 1).balanceAfterCents()).isEqualTo(view.creditUsedCents());
+	}
+
+	@Test
+	void contaSemLancamentosTemExtratoVazioEGetDeContaSystemFunciona() {
+		String id = externalId("empty");
+		accountService.create(checking(id));
+
+		LedgerPage page = accountService.ledger(id, 0, 50);
+		assertThat(page.items()).isEmpty();
+		assertThat(page.page()).isZero();
+		assertThat(page.size()).isEqualTo(50);
+		assertThat(page.hasNext()).isFalse();
+
+		AccountView system = accountService.get("SYSTEM:FEE_REVENUE");
+		assertThat(system.kind().name()).isEqualTo("SYSTEM");
+		assertThat(system.status()).isEqualTo("ACTIVE");
+		assertThat(system.ownerExternalId()).isNull();
+		assertThat(system.availableBalanceCents()).isNotNull();
+		assertThat(system.creditLimitCents()).isNull();
+		assertThat(system.creditUsedCents()).isNull();
+		assertThat(system.creditReservedCents()).isNull();
+	}
+
+	@Test
+	void contaInexistenteNoGetELedgerRetornaAccountNotFound() {
+		String missing = externalId("missing");
+		assertThatThrownBy(() -> accountService.get(missing))
+				.satisfies(ex -> assertCode(ex, ErrorCode.ACCOUNT_NOT_FOUND));
+		assertThatThrownBy(() -> accountService.ledger(missing, 0, 50))
+				.satisfies(ex -> assertCode(ex, ErrorCode.ACCOUNT_NOT_FOUND));
+	}
+
+	@Test
+	void paginaOuTamanhoForaDoIntervaloRetornaValidationError() {
+		String id = externalId("pagerr");
+		accountService.create(checking(id));
+
+		assertThatThrownBy(() -> accountService.ledger(id, -1, 50))
+				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+		assertThatThrownBy(() -> accountService.ledger(id, 0, 0))
+				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+		assertThatThrownBy(() -> accountService.ledger(id, 0, 201))
+				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+		assertThatThrownBy(() -> accountService.ledger(id, 0, -5))
+				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+	}
+
+	@Test
+	void getDeContaRecemCriadaRefleteSaldoZeroETipo() {
+		String cardId = externalId("getcard");
+		accountService.create(new CreateAccountCommand(cardId, "cli-9",
+				dev.pedrolucazx.aetherpay.accounting.service.AccountKind.CREDIT_CARD, 2500L, 3, 12));
+		AccountView card = accountService.get(cardId);
+		assertThat(card.ownerExternalId()).isEqualTo("cli-9");
+		assertThat(card.kind().name()).isEqualTo("CREDIT_CARD");
+		assertThat(card.availableBalanceCents()).isNull();
+		assertThat(card.creditLimitCents()).isEqualTo(2500L);
+		assertThat(card.creditUsedCents()).isZero();
+		assertThat(card.creditReservedCents()).isZero();
+		assertThat(card.statementClosingDay()).isEqualTo(3);
+		assertThat(card.statementDueDay()).isEqualTo(12);
+		assertThat(card.created()).isFalse();
+
+		String chkId = externalId("getchk");
+		accountService.create(checking(chkId));
+		AccountView chk = accountService.get(chkId);
+		assertThat(chk.availableBalanceCents()).isZero();
+		assertThat(chk.creditLimitCents()).isNull();
+		assertThat(chk.creditUsedCents()).isNull();
+		assertThat(chk.creditReservedCents()).isNull();
 	}
 }
