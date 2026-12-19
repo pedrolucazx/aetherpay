@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="dev.pedrolucazx.aetherpay.accounting.repository.AccountMapper">
+
+	<resultMap id="accountMap" type="dev.pedrolucazx.aetherpay.accounting.domain.Account">
+		<constructor>
+			<arg column="id" javaType="java.lang.Long"/>
+			<arg column="external_id" javaType="java.lang.String"/>
+			<arg column="owner_external_id" javaType="java.lang.String"/>
+			<arg column="kind" javaType="dev.pedrolucazx.aetherpay.accounting.domain.AccountKind"/>
+			<arg column="system_code" javaType="dev.pedrolucazx.aetherpay.accounting.domain.SystemCode"/>
+			<arg column="status" javaType="dev.pedrolucazx.aetherpay.accounting.domain.AccountStatus"/>
+			<arg column="statement_closing_day" javaType="java.lang.Integer"/>
+			<arg column="statement_due_day" javaType="java.lang.Integer"/>
+		</constructor>
+	</resultMap>
+
+	<resultMap id="accountRefMap" type="dev.pedrolucazx.aetherpay.accounting.repository.AccountRef">
+		<constructor>
+			<arg column="id" javaType="_long"/>
+			<arg column="kind" javaType="dev.pedrolucazx.aetherpay.accounting.domain.AccountKind"/>
+			<arg column="status" javaType="dev.pedrolucazx.aetherpay.accounting.domain.AccountStatus"/>
+		</constructor>
+	</resultMap>
+
+	<insert id="insert" parameterType="dev.pedrolucazx.aetherpay.accounting.domain.Account">
+		INSERT INTO accounts (external_id, owner_external_id, kind, system_code, status,
+			statement_closing_day, statement_due_day)
+		VALUES (#{externalId}, #{ownerExternalId}, #{kind}, #{systemCode}, #{status},
+			#{statementClosingDay}, #{statementDueDay})
+	</insert>
+
+	<select id="findByExternalId" resultMap="accountMap">
+		SELECT id, external_id, owner_external_id, kind, system_code, status,
+			statement_closing_day, statement_due_day
+		FROM accounts
+		WHERE external_id = #{externalId}
+	</select>
+
+	<select id="findById" resultMap="accountMap">
+		SELECT id, external_id, owner_external_id, kind, system_code, status,
+			statement_closing_day, statement_due_day
+		FROM accounts
+		WHERE id = #{id}
+	</select>
+
+	<select id="findKindAndStatusByIds" resultMap="accountRefMap">
+		SELECT id, kind, status
+		FROM accounts
+		WHERE id IN
+		<foreach collection="ids" item="id" open="(" separator="," close=")">
+			#{id}
+		</foreach>
+	</select>
+
+	<select id="findSystemAccountId" resultType="java.lang.Long">
+		SELECT id
+		FROM accounts
+		WHERE system_code = #{systemCode}
+	</select>
+</mapper>

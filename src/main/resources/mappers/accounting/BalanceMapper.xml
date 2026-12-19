@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="dev.pedrolucazx.aetherpay.accounting.repository.BalanceMapper">
+
+	<resultMap id="balanceMap" type="dev.pedrolucazx.aetherpay.accounting.domain.Balance">
+		<constructor>
+			<arg column="account_id" javaType="_long"/>
+			<arg column="available_balance" javaType="_long"/>
+			<arg column="credit_limit" javaType="_long"/>
+			<arg column="credit_used" javaType="_long"/>
+			<arg column="credit_reserved" javaType="_long"/>
+			<arg column="version" javaType="_long"/>
+		</constructor>
+	</resultMap>
+
+	<insert id="insert" parameterType="dev.pedrolucazx.aetherpay.accounting.domain.Balance">
+		INSERT INTO balance_records (account_id, available_balance, credit_limit, credit_used,
+			credit_reserved, version)
+		VALUES (#{accountId}, #{availableCents}, #{creditLimitCents}, #{creditUsedCents},
+			#{creditReservedCents}, #{version})
+	</insert>
+
+	<select id="lockBalancesForUpdate" resultMap="balanceMap">
+		SELECT account_id, available_balance, credit_limit, credit_used, credit_reserved, version
+		FROM balance_records
+		WHERE account_id IN
+		<foreach collection="ids" item="id" open="(" separator="," close=")">
+			#{id}
+		</foreach>
+		ORDER BY account_id ASC
+		FOR UPDATE
+	</select>
+
+	<select id="findByAccountId" resultMap="balanceMap">
+		SELECT account_id, available_balance, credit_limit, credit_used, credit_reserved, version
+		FROM balance_records
+		WHERE account_id = #{accountId}
+	</select>
+
+	<update id="update" parameterType="dev.pedrolucazx.aetherpay.accounting.domain.Balance">
+		UPDATE balance_records
+		SET available_balance = #{availableCents},
+			credit_limit = #{creditLimitCents},
+			credit_used = #{creditUsedCents},
+			credit_reserved = #{creditReservedCents},
+			version = version + 1
+		WHERE account_id = #{accountId}
+			AND version = #{version}
+	</update>
+</mapper>

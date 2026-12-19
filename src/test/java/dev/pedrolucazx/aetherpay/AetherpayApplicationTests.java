@@ -10,11 +10,20 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import dev.pedrolucazx.aetherpay.accounting.repository.AccountMapper;
+import dev.pedrolucazx.aetherpay.accounting.repository.BalanceMapper;
+import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
 
 @SpringBootTest
 class AetherpayApplicationTests {
 
 	@Autowired Environment environment;
+
+	@MockitoBean AccountMapper accountMapper;
+	@MockitoBean BalanceMapper balanceMapper;
+	@MockitoBean LedgerMapper ledgerMapper;
 
 	@Test
 	void contextLoads() {

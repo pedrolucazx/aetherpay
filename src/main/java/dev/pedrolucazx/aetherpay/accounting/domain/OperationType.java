@@ -1,0 +1,13 @@
+package dev.pedrolucazx.aetherpay.accounting.domain;
+
+public enum OperationType {
+	PURCHASE_CAPTURE,
+	PIX_RECEIPT,
+	PIX_RETURN,
+	SETTLEMENT_PAYOUT,
+	FEE_DEDUCTION,
+	REFUND,
+	CHARGEBACK_CLAWBACK,
+	CHARGEBACK_FEE,
+	SETTLEMENT_ADJUSTMENT
+}
