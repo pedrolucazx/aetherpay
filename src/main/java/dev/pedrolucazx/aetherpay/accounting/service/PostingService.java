@@ -30,8 +30,9 @@ import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
 
 /**
  * Porta pública de lançamento em partidas dobradas (FR-016). Transação REQUIRED: junta-se à do
- * chamador e nunca abre I/O externo. Idempotência por {@code posting_key}: INSERT primeiro e só
- * classifica em {@link DuplicateKeyException} — nunca lê travando chave inexistente (ADR 034).
+ * chamador e nunca abre I/O externo. Idempotência por {@code posting_key}: pré-checagem sem lock; chave
+ * visível = classifica sem INSERT; senão INSERT-first e classifica em {@link DuplicateKeyException} —
+ * nunca lê travando chave inexistente antes do INSERT (ADR 034).
  */
 @Service
 public class PostingService {
@@ -75,6 +76,13 @@ public class PostingService {
 		Map<Long, Balance> balances = new HashMap<>();
 		for (Balance balance : locked) {
 			balances.put(balance.accountId(), balance);
+		}
+
+		// Pré-checagem sem lock: chave visível = replay/conflito, classifica só com lock de registro e
+		// nem tenta o INSERT (a duplicata deixaria X no supremum até o commit do chamador, ADR 034).
+		List<String> keys = posting.legs().stream().map(posting::postingKey).toList();
+		if (!ledgerMapper.findEntriesByPostingKeys(keys).isEmpty()) {
+			return resolveExisting(posting, command, null, true);
 		}
 
 		String postingId = UUID.randomUUID().toString();

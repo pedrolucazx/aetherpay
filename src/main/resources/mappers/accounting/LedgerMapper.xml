@@ -33,6 +33,17 @@
 		</foreach>
 	</insert>
 
+	<select id="findEntriesByPostingKeys" resultMap="ledgerEntryMap">
+		SELECT id, entry_uuid, posting_id, posting_key, transaction_id, pix_receipt_id,
+			account_id, entry_type, operation_type, amount_cents, balance_after_cents,
+			description, leg_count, created_at
+		FROM ledger_entries
+		WHERE posting_key IN
+		<foreach collection="keys" item="key" open="(" separator="," close=")">
+			#{key}
+		</foreach>
+	</select>
+
 	<select id="lockEntriesByPostingKeys" resultMap="ledgerEntryMap">
 		SELECT id, entry_uuid, posting_id, posting_key, transaction_id, pix_receipt_id,
 			account_id, entry_type, operation_type, amount_cents, balance_after_cents,

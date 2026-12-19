@@ -31,9 +31,8 @@ import dev.pedrolucazx.aetherpay.accounting.service.PostingService;
 /**
  * CR-1 / ADR 034: o replay classifica pelas {@code posting_key} (lock de registro) e {@code leg_count};
  * nunca lê {@code idx_ledger_posting} travando, então não segura next-key/gap lock nesse índice até o
- * commit do chamador. Limite verificado: o INSERT que falha com duplicata (INSERT-first) já deixa
- * lock X no supremum de {@code PRIMARY}/{@code entry_uuid} até o fim da transação, então um INSERT novo
- * concorrente ainda espera o chamador do replay — por isso este teste só afirma o que o fix garante.
+ * commit do chamador. A pré-checagem sem lock evita o INSERT duplicado (que deixaria X no supremum de
+ * {@code PRIMARY}), então o replay só segura locks de registro e um INSERT novo concorrente não espera.
  */
 class PostingReplayLockIT extends MySqlIntegrationIT {
 
@@ -48,7 +47,7 @@ class PostingReplayLockIT extends MySqlIntegrationIT {
 	}
 
 	@Test
-	void replayNaoSegraLockEmIdxLedgerPosting() throws Exception {
+	void replayAbertoSoTemLockDeRegistroENaoBloqueiaLancamentoNovo() throws Exception {
 		long clearing = systemAccountId(SystemCode.PIX_CLEARING);
 		long origin = newAccount(AccountKind.MERCHANT);
 		String eventId = "replay-" + UUID.randomUUID();
@@ -57,7 +56,7 @@ class PostingReplayLockIT extends MySqlIntegrationIT {
 
 		CountDownLatch replayed = new CountDownLatch(1);
 		CountDownLatch release = new CountDownLatch(1);
-		ExecutorService pool = Executors.newFixedThreadPool(1);
+		ExecutorService pool = Executors.newFixedThreadPool(2);
 		try {
 			Future<PostingResult> replay = pool.submit(() -> transactionTemplate.execute(status -> {
 				PostingResult result = postingService.post(command(eventId, clearing, origin));
@@ -71,10 +70,19 @@ class PostingReplayLockIT extends MySqlIntegrationIT {
 			}));
 			assertThat(replayed.await(20, TimeUnit.SECONDS)).isTrue();
 
-			// transação do replay segue aberta: nenhum lock em idx_ledger_posting
+			// transação do replay segue aberta: só lock de registro (sem GAP/next-key/supremum)
 			List<String> locks = ledgerLocks();
+			System.out.println("DATA_LOCKS ledger_entries com replay aberto: " + locks);
 			assertThat(locks).as("locks de ledger_entries com o replay aberto: %s", locks)
-					.noneMatch(l -> l.startsWith("idx_ledger_posting|"));
+					.isNotEmpty()
+					.allMatch(l -> l.contains("REC_NOT_GAP"));
+
+			// lançamento novo em contas disjuntas conclui sem esperar o commit do replay
+			long otherDebit = systemAccountId(SystemCode.FEE_REVENUE);
+			long otherCredit = newAccount(AccountKind.MERCHANT);
+			Future<PostingResult> fresh = pool.submit(() -> postingService.post(
+					command("fresh-" + UUID.randomUUID(), otherDebit, otherCredit)));
+			assertThat(fresh.get(3, TimeUnit.SECONDS).duplicate()).isFalse();
 
 			release.countDown();
 			PostingResult replayResult = replay.get(10, TimeUnit.SECONDS);

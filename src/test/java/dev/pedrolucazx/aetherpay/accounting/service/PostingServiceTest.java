@@ -296,4 +296,31 @@ class PostingServiceTest {
 					assertThat(ex.getCause()).isSameAs(duplicate);
 				});
 	}
+
+	@Test
+	void preChecagemVisivelDevolveDuplicataSemInsertMesmoSemSaldo() {
+		stubCheckingDebitSemSaldo();
+		List<LedgerEntry> original = entries(EVENT, "post-orig", 100L, DESCRIPTION);
+		when(ledgerMapper.findEntriesByPostingKeys(anyList())).thenReturn(original);
+		when(ledgerMapper.lockEntriesByPostingKeys(anyList())).thenReturn(original);
+
+		PostingResult replay = service.post(command());
+
+		assertThat(replay.duplicate()).isTrue();
+		assertThat(replay.postingId()).isEqualTo("post-orig");
+		verify(ledgerMapper, never()).insertEntries(anyList());
+		verify(balanceMapper, never()).update(any());
+	}
+
+	@Test
+	void preChecagemVisivelComConteudoDivergenteEConflitoSemInsert() {
+		stubSystemDebit();
+		List<LedgerEntry> original = entries(EVENT, "post-orig", 100L, "outra descrição");
+		when(ledgerMapper.findEntriesByPostingKeys(anyList())).thenReturn(original);
+		when(ledgerMapper.lockEntriesByPostingKeys(anyList())).thenReturn(original);
+
+		assertThatThrownBy(() -> service.post(command()))
+				.satisfies(ex -> assertCode(ex, ErrorCode.POSTING_KEY_CONFLICT));
+		verify(ledgerMapper, never()).insertEntries(anyList());
+	}
 }
