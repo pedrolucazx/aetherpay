@@ -125,11 +125,11 @@
 
 ## Phase 6: Polish & Cross-Cutting
 
-- [ ] T037 [P] `docs/DECISIONS.md`: ADR 032, 033 e 034 **já escritos no review-plan** (antes do código). Só conferir que a implementação bate com eles; divergência legítima → atualizar o ADR na mesma mudança.
-- [ ] T038 [P] `docs/requirements/03-spec.md`: §3 (ledger sem FK para `transactions`/`pix_receipts` + trigger append-only + `CHECK amount_cents > 0`) e §4.0 (conjunto de operações com `MERCHANT` negativo incluindo `CHARGEBACK_FEE`).
-- [ ] T039 [P] `docs/API.md` (3 endpoints, Problem Details + `code`, `{id}` = `external_id`; remover "Em aberto: formato do corpo de erro"), `docs/ARCHITECTURE.md` (estado atual do módulo + advice por módulo), `docs/SECURITY.md` (endpoints sem credencial até a Onda 2), `README.md` somente se mudar como rodar.
-- [ ] T040 Gate local: `./mvnw verify` verde (inclui `*IT` e `ArchitectureRulesTest` A1–A6 sem regra nova; Docker rodando). Se falhar 2× no mesmo ponto → consult (AGENTS.md, máx. 3 tentativas).
-- [ ] T041 Executar a verificação manual do `quickstart.md` §3 (`POST`/`GET` via `curl`, repetir `POST` → `200`, divergente → `409`).
+- [X] T037 [P] `docs/DECISIONS.md`: ADR 032, 033 e 034 **já escritos no review-plan** (antes do código). Só conferir que a implementação bate com eles; divergência legítima → atualizar o ADR na mesma mudança.
+- [X] T038 [P] `docs/requirements/03-spec.md`: §3 (ledger sem FK para `transactions`/`pix_receipts` + trigger append-only + `CHECK amount_cents > 0`) e §4.0 (conjunto de operações com `MERCHANT` negativo incluindo `CHARGEBACK_FEE`).
+- [X] T039 [P] `docs/API.md` (3 endpoints, Problem Details + `code`, `{id}` = `external_id`; remover "Em aberto: formato do corpo de erro"), `docs/ARCHITECTURE.md` (estado atual do módulo + advice por módulo), `docs/SECURITY.md` (endpoints sem credencial até a Onda 2), `README.md` somente se mudar como rodar.
+- [X] T040 Gate local: `./mvnw verify` verde (inclui `*IT` e `ArchitectureRulesTest` A1–A6 sem regra nova; Docker rodando). Se falhar 2× no mesmo ponto → consult (AGENTS.md, máx. 3 tentativas).
+- [X] T041 Executar a verificação manual do `quickstart.md` §3 (`POST`/`GET` via `curl`, repetir `POST` → `200`, divergente → `409`).
 - [ ] T042 Reviews independentes (agentes que **não** escreveram o código; tier ≠ implementador): `adr-compliance-checker`, `code-reviewer`, `security-review`, `database-optimizer`, `silent-failure-hunter`, `pr-test-analyzer`; salvar achados em `specs/002-accounting-ledger/review.md`. **Revisão humana obrigatória (risco Crítico)** e consult `opus` antes de declarar pronto. Só então `git push`.
 
 ---

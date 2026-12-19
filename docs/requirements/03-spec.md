@@ -214,15 +214,25 @@ CREATE TABLE ledger_entries (
     balance_after_cents BIGINT NOT NULL,
     description VARCHAR(255) NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    -- fk_ledger_tx/fk_ledger_receipt: criadas pela feature do `payment` que cria essas tabelas (ADR 034);
-    -- até lá o ledger guarda só o ID. Append-only também no banco: triggers BEFORE UPDATE/DELETE com SIGNAL (ADR 034).
-    CONSTRAINT fk_ledger_tx FOREIGN KEY (transaction_id) REFERENCES transactions(id),
-    CONSTRAINT fk_ledger_receipt FOREIGN KEY (pix_receipt_id) REFERENCES pix_receipts(id),
+    -- Sem FK para transactions/pix_receipts: as tabelas são do módulo `payment`; a FK entra na
+    -- feature que criar essas tabelas (ADR 034). Até lá o ledger guarda só o ID.
     CONSTRAINT fk_ledger_account FOREIGN KEY (account_id) REFERENCES accounts(id),
     CONSTRAINT ck_ledger_ref CHECK ((transaction_id IS NULL) <> (pix_receipt_id IS NULL)),
+    CONSTRAINT ck_ledger_amount CHECK (amount_cents > 0),
     INDEX idx_ledger_account_created (account_id, created_at),
     INDEX idx_ledger_posting (posting_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+-- Append-only também no banco (ADR 034; V2__ledger_append_only_triggers):
+CREATE TRIGGER ledger_entries_no_update
+BEFORE UPDATE ON ledger_entries
+FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ledger_entries é append-only';
+
+CREATE TRIGGER ledger_entries_no_delete
+BEFORE DELETE ON ledger_entries
+FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ledger_entries é append-only';
 
 CREATE TABLE card_network_settlements (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,

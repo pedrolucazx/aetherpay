@@ -99,3 +99,67 @@ independentes da Phase 6 (T042) ficam nas seções finais quando executadas.
     de conta inexistente → `ACCOUNT_NOT_FOUND`; `page<0`/`size<1`/`size>200` → `VALIDATION_ERROR`.
   - `SystemSeedIT` 2/2, `PostingServiceIT` 11/11, `PostingConcurrencyIT` 3/3,
     `LedgerAppendOnlyIT` 2/2, `DatasourceCompatibilityIT` 1/1.
+
+## Polish (T037–T041)
+
+### T037 — ADRs 032–034
+
+- **ADR 032** (idempotência por `external_id`): implementação bate — INSERT primeiro em
+  `AccountService.create`, mesma carga devolve existente `200`/`created=false`, divergente
+  `409 EXTERNAL_ID_CONFLICT`.
+- **ADR 033** (Problem Details + `code`): implementação bate — `application/problem+json`,
+  `type`, `title`, `status`, `detail`, `code`; JSON malformado e tipo inválido → `400 VALIDATION_ERROR`;
+  advice próprio no módulo. Ajuste no ADR: exemplo `LEDGER_UNBALANCED` → `UNBALANCED_POSTING`
+  (código real da porta/`ErrorCode`).
+- **ADR 034** (ledger): implementação bate — saldo negativo só em `SYSTEM` e `MERCHANT` por
+  `CHARGEBACK_CLAWBACK`/`CHARGEBACK_FEE`/`REFUND`; status `BLOCKED`/`SUSPENDED` recusa `DEBIT` em
+  `CHECKING`/`CREDIT_CARD`; ledger sem FK de origem e com triggers; idempotência INSERT-first com
+  classificação só em `DuplicateKeyException`; porta tipada em `service/` com `EnumParityTest`;
+  `{id}` = `external_id`. Acrescentado ao ADR o registro do achado de T041:
+  `--log-bin-trust-function-creators=1` no MySQL do Compose.
+
+### T038 — docs/requirements/03-spec.md
+
+- §3: removidas `fk_ledger_tx`/`fk_ledger_receipt` do DDL de `ledger_entries` (as FKs entram na
+  feature de `payment`, ADR 034), adicionados `ck_ledger_amount CHECK (amount_cents > 0)` e as
+  triggers `ledger_entries_no_update`/`ledger_entries_no_delete` (V2).
+- §4.0 já estava atualizada na revisão do plano: negativo em `MERCHANT` inclui `CHARGEBACK_FEE`
+  (além de `CHARGEBACK_CLAWBACK` e `REFUND`). Sem alteração necessária.
+
+### T039 — docs
+
+- `docs/API.md`: 3 endpoints de accounting (`POST /accounts`, `GET /accounts/{id}`,
+  `GET /accounts/{id}/ledger`), `{id}` = `external_id`, corpos e status, regra de Problem Details
+  + `code` e mapeamento status/código, idempotência natural do `POST /accounts` (ADR 032).
+- `docs/PRD.md`: removida a pendência "Formato do corpo de erro" (fechada por ADR 033).
+- `docs/ARCHITECTURE.md`: estado atual (módulo `accounting` completo, migrations V1–V3, mappers,
+  services, controller, advice por módulo — ADR 033/ArchUnit A5, espelhos de enums ADR 034).
+- `docs/SECURITY.md`: autenticação — endpoints da Onda 1 sem credencial; OAuth2 entra na Onda 2.
+- `README.md`: status atualizado (3 endpoints de accounting); comandos de execução inalterados.
+
+### T040 — gate local
+
+- `./mvnw verify` (2026-12-19): **BUILD SUCCESS** — 68 unitários (inclui
+  `AccountControllerWebTest` 14/14, `ArchitectureRulesTest` 6/6, `EnumParityTest` 4/4) e
+  34 ITs (`AccountServiceIT` 15/15, `PostingServiceIT` 11/11, `PostingConcurrencyIT` 3/3,
+  `SystemSeedIT` 2/2, `LedgerAppendOnlyIT` 2/2, `DatasourceCompatibilityIT` 1/1). Docker ativo.
+
+### T041 — verificação manual do quickstart §3
+
+- **Achado real no primeiro run** (Compose + `./mvnw spring-boot:run`): Flyway V2 falhou com
+  MySQL **ERRO 1419** (`You do not have the SUPER privilege and binary logging is enabled`) porque
+  o `MYSQL_USER` do Compose não tem `SUPER` e o MySQL 8.0 liga binlog por padrão. Os ITs não
+  pegavam porque conectam como `root`. Corrigido com
+  `--log-bin-trust-function-creators=1` no `command` do serviço `mysql` do `compose.yaml`
+  (exatamente o caminho previsto em research D6); registrado em ADR 034.
+- Após `docker compose --profile dev down -v` + `up -d --wait`, `POST /accounts` (demo-chk):
+  `201` + `Location: /accounts/demo-chk`, saldo 0 e `location` ausente no repetido;
+  repetição → `200` sem `Location`; `kind` divergente → `409` `application/problem+json`
+  `{"type":"about:blank","title":"Conflito de identificador externo","status":409,
+  "detail":"...","code":"EXTERNAL_ID_CONFLICT"}`; `GET /accounts/demo-chk` → `200`;
+  `GET /accounts/demo-chk/ledger?page=0&size=50` → `200`
+  `{"items":[],"page":0,"size":50,"hasNext":false}`; `GET /accounts/SYSTEM:FEE_REVENUE` → `200`
+  `kind: "SYSTEM"`, `ownerExternalId: null`; conta inexistente → `404` `ACCOUNT_NOT_FOUND`;
+  `size=0` → `400` `VALIDATION_ERROR`; `page=abc` → `400` `VALIDATION_ERROR`.
+- `/v3/api-docs`: paths `/accounts`, `/accounts/{externalId}`, `/accounts/{externalId}/ledger`,
+  `/health` com summaries em português. Containers e app encerrados (`down -v`).

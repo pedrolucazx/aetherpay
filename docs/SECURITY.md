@@ -36,7 +36,7 @@ Nunca logar: segredos, payload fiscal completo, `metadata_json` inteiro.
 
 ## Autenticação
 
-Não especificada nos requisitos (atores são simulados). Em aberto para quando houver hospedagem pública.
+Não especificada nos requisitos (atores são simulados). Na Onda 1 os endpoints de `accounting` (`/accounts`, `/accounts/{id}`, `/accounts/{id}/ledger`) não exigem credencial. OAuth2 `client_credentials` (Keycloak) para os clientes da API entra na Onda 2 (ADR 031), junto do filtro HTTP de idempotência; até lá a API não deve ser exposta publicamente sem proteção de rede.
 
 ## Checklist por PR
 
