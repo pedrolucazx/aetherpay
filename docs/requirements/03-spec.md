@@ -214,6 +214,8 @@ CREATE TABLE ledger_entries (
     balance_after_cents BIGINT NOT NULL,
     description VARCHAR(255) NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- fk_ledger_tx/fk_ledger_receipt: criadas pela feature do `payment` que cria essas tabelas (ADR 034);
+    -- até lá o ledger guarda só o ID. Append-only também no banco: triggers BEFORE UPDATE/DELETE com SIGNAL (ADR 034).
     CONSTRAINT fk_ledger_tx FOREIGN KEY (transaction_id) REFERENCES transactions(id),
     CONSTRAINT fk_ledger_receipt FOREIGN KEY (pix_receipt_id) REFERENCES pix_receipts(id),
     CONSTRAINT fk_ledger_account FOREIGN KEY (account_id) REFERENCES accounts(id),
@@ -375,7 +377,7 @@ Convenções:
 - Conta `CHECKING`/`MERCHANT`/`SYSTEM`: `DEBIT` reduz `available_balance`, `CREDIT` aumenta.
 - Conta `CREDIT_CARD`: `DEBIT` aumenta `credit_used`, `CREDIT` reduz.
 - **Autorização e retenção não são lançamentos.** Reserva de crédito vive em `credit_reserved`; retenção de disputa vive no status `HELD` da agenda. Só movimento efetivo de valor vai para o ledger.
-- Saldo negativo permitido apenas em contas `SYSTEM` e em `MERCHANT` por `CHARGEBACK_CLAWBACK`/`REFUND` após repasse. O negativo do lojista é amortizado pelos próximos repasses, que são creditados normalmente na conta (ADR 025).
+- Saldo negativo permitido apenas em contas `SYSTEM` e em `MERCHANT` por `CHARGEBACK_CLAWBACK`, `CHARGEBACK_FEE` ou `REFUND` após repasse (ADR 034). O negativo do lojista é amortizado pelos próximos repasses, que são creditados normalmente na conta (ADR 025).
 - Lançamento referencia `transaction_id` ou, só no Pix sem cobrança conhecida, `pix_receipt_id` (exatamente um dos dois). `CHECKING` nunca negativa; `credit_used + credit_reserved ≤ credit_limit` sempre.
 
 | Evento | Débito | Crédito |

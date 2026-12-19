@@ -39,5 +39,4 @@ Endpoints de negócio (autorizar, capturar, estornar, disputar, Pix) **não est�
 
 ## Em aberto
 
-- Formato do corpo de erro. Candidato: Problem Details (RFC 9457, `ProblemDetail` nativo do Spring) com campo `code` carregando o código de domínio. Decidir na primeira feature com erro (ADR).
 - Versionamento das rotas de negócio (os simuladores já usam `/v1`).

@@ -276,7 +276,37 @@ Formato: contexto → decisão → alternativas → consequências. Decisão nov
 - **Alternativas:** só arranjo fechado (descartada: bandeira e chargeback Visa perderiam sentido); reposicionar como gateway tipo Woovi com o emissor simulado (descartada: tira a fatura e o limite do produto, que são parte do objetivo de estudo).
 - **Consequências:** spec e PRD v1.2 ganham o ator "cliente da API", RF-19 a RF-23, a Onda 5 e um Fora de Escopo sem "pagamento de fatura" e sem "autenticação de clientes da API". Ainda por fazer, cada um na sua feature: Keycloak no Compose (dependência justificada no PR) e estados/lançamentos de pagamento de fatura e Pix enviado (risco Crítico, ADR própria).
 
+## ADR 032 — Idempotência natural de `POST /accounts` pelo `external_id`
+
+- **Data:** 2026-12-19 · **Status:** aceita · **Origem:** clarify da feature `specs/002-accounting-ledger` (issue #2)
+- **Contexto:** a regra inegociável 7 exige chave de idempotência em toda escrita, mas o filtro HTTP de idempotência (Redis + MySQL, ADR 009) só entra na Onda 2. `POST /accounts` nasce na Onda 1.
+- **Decisão:** o `external_id` (UNIQUE) enviado pelo cliente é a chave de idempotência de `POST /accounts`. Repetir com o mesmo payload devolve a conta existente (200); mesmo `external_id` com payload divergente devolve 409. Isso cumpre a regra 7 até o filtro da Onda 2, que passa a valer também para esta rota.
+- **Alternativas:** exigir `Idempotency-Key` já, com mínimo próprio (descartada: antecipa a Onda 2 e duplica o filtro); deixar sem idempotência até a Onda 2 (descartada: quebra a regra 7).
+- **Consequências:** nenhuma infraestrutura nova. A Onda 2 decide se `external_id` continua obrigatório quando o header existir.
+
+## ADR 033 — Corpo de erro: Problem Details (RFC 9457) com campo `code`
+
+- **Data:** 2026-12-19 · **Status:** aceita · **Origem:** primeira feature com erro de negócio (`specs/002-accounting-ledger`); fecha a pendência "formato do corpo de erro"
+- **Contexto:** `docs/API.md` deixava o formato em aberto até a primeira feature que retornasse erro.
+- **Decisão:** todo erro HTTP é `application/problem+json` via `ProblemDetail` nativo do Spring, com a propriedade extra `code` carregando o código de domínio estável (ex.: `LEDGER_UNBALANCED`, `ACCOUNT_NOT_FOUND`, `VALIDATION_ERROR`). Nunca expõe stack trace, SQL ou nome de classe. JSON malformado e parâmetro com tipo errado também saem com `code: VALIDATION_ERROR`.
+- **Alternativas:** envelope próprio `{code, message, details}` (descartada: reinventa o padrão e o Spring já entrega o RFC 9457).
+- **Consequências:** cada módulo mapeia suas exceções num `@RestControllerAdvice` próprio em `<módulo>/web/` (o advice global em `infrastructure/` não pode importar módulos, ArchUnit A5). Zero dependência nova.
+
+## ADR 034 — Regras do ledger na Onda 1: saldo negativo, conta bloqueada, append-only e idempotência sem deadlock
+
+- **Data:** 2026-12-19 · **Status:** aceita · **Origem:** review-plan da feature `specs/002-accounting-ledger` (Conflicts #1, #5, #6, #7 e achado E1 do analyze)
+- **Contexto:** o plano do módulo `accounting` expôs uma contradição na spec, lacunas que a spec delegou ao plano e um deadlock na estratégia de idempotência.
+- **Decisão:**
+  - **Saldo negativo em `MERCHANT`:** permitido por `CHARGEBACK_CLAWBACK`, `CHARGEBACK_FEE` e `REFUND`. A §4.4 já debitava a taxa de 1500 podendo negativar; a §4.0 foi corrigida para bater. `SYSTEM` continua podendo negativar sempre.
+  - **Conta `BLOCKED`/`SUSPENDED`:** `CHECKING` e `CREDIT_CARD` recusam perna `DEBIT` (`ACCOUNT_NOT_ACTIVE`) e aceitam `CREDIT` (estorno precisa chegar). `MERCHANT` e `SYSTEM` aceitam tudo, para o clawback contra lojista bloqueado funcionar.
+  - **Ledger sem FK para a origem:** `transaction_id`/`pix_receipt_id` sem chave estrangeira, com `CHECK` de exatamente uma preenchida; as tabelas são do módulo `payment` (regra 14) e a FK é promovida na feature que as criar.
+  - **Append-only no banco:** triggers `BEFORE UPDATE` e `BEFORE DELETE` em `ledger_entries` abortam com `SIGNAL`. Tetos conhecidos: `TRUNCATE`/`DROP` não disparam trigger e quem tem privilégio `TRIGGER` pode removê-lo; o `GRANT` restrito ao usuário da aplicação fica como hardening pendente (o Compose usa um único usuário).
+  - **Idempotência do lançamento:** depois do lock ordenado dos saldos, as pernas são calculadas e gravadas num `INSERT` multi-linha. Em `DuplicateKeyException` (o MySQL reverte só a instrução), lê com `FOR UPDATE` as `posting_key`, que agora existem (lock de registro, não de gap), e classifica: tudo igual ao original = duplicata sem efeito; qualquer divergência = `POSTING_KEY_CONFLICT`. Os saldos só são atualizados se o insert passou. Não se faz leitura travante de chave inexistente antes do insert: no InnoDB isso pega gap lock e dois lançamentos novos em contas disjuntas entram em deadlock.
+  - **Contrato público:** os tipos da porta (`PostingCommand`, `PostingResult`, `AccountView`, `LedgerPage`) e espelhos dos enums `EntryType`, `OperationType`, `AccountKind`, `SystemCode` ficam em `accounting/service/`, com teste de paridade de constantes contra o `domain/`. A3 continua intacto.
+  - **HTTP:** `{id}` nas rotas de conta é o `external_id`; o `BIGINT` interno não sai pela API.
+- **Alternativas:** isolamento READ COMMITTED no datasource inteiro (descartada: decisão de projeto todo, e o chamador da porta controla a transação); shared kernel liberando A3 para os enums (descartada: abre exceção na fronteira para evitar 4 enums); conta bloqueada recusando tudo (descartada: impede estorno e clawback).
+- **Consequências:** spec §3 (ledger sem FK + triggers) e §4.0 (`CHARGEBACK_FEE`) atualizadas. Teste de concorrência obrigatório com contas disjuntas e chaves novas em ledger quase vazio.
+
 ## Pendentes
 
-- Formato do corpo de erro (Problem Details?): decidir na primeira feature que retornar erro.
 - Formatter/linter.
