@@ -75,6 +75,27 @@ class BalanceTest {
 	}
 
 	@Test
+	void overflowEmSubtractExactNoDebitoTambemViraAmountOverflow() {
+		assertThatThrownBy(() -> balance(Long.MIN_VALUE, 0, 0, 0)
+				.apply(AccountKind.SYSTEM, AccountStatus.ACTIVE, EntryType.DEBIT, 1, OperationType.SETTLEMENT_PAYOUT))
+				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.AMOUNT_OVERFLOW));
+	}
+
+	@Test
+	void overflowEmCreditUsedNoCartaoViraAmountOverflow() {
+		assertThatThrownBy(() -> balance(0, Long.MAX_VALUE, Long.MAX_VALUE, 0)
+				.apply(AccountKind.CREDIT_CARD, AccountStatus.ACTIVE, EntryType.DEBIT, 1, OperationType.PURCHASE_CAPTURE))
+				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.AMOUNT_OVERFLOW));
+	}
+
+	@Test
+	void overflowEmUsedMaisReservedNoCartaoViraAmountOverflow() {
+		assertThatThrownBy(() -> balance(0, Long.MAX_VALUE, 0, Long.MAX_VALUE)
+				.apply(AccountKind.CREDIT_CARD, AccountStatus.ACTIVE, EntryType.DEBIT, 1, OperationType.PURCHASE_CAPTURE))
+				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.AMOUNT_OVERFLOW));
+	}
+
+	@Test
 	void statusBloqueadoRecusaDebitEmCheckingECartaoEAceitaCredit() {
 		assertThatThrownBy(() -> balance(1000, 0, 0, 0).apply(AccountKind.CHECKING, AccountStatus.BLOCKED, EntryType.DEBIT, 100, OperationType.PURCHASE_CAPTURE))
 				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.ACCOUNT_NOT_ACTIVE));

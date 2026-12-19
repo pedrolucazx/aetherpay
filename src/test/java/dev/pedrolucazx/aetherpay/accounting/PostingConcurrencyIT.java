@@ -21,6 +21,8 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountKind;
+import dev.pedrolucazx.aetherpay.accounting.domain.AccountingException;
+import dev.pedrolucazx.aetherpay.accounting.domain.ErrorCode;
 import dev.pedrolucazx.aetherpay.accounting.domain.SystemCode;
 import dev.pedrolucazx.aetherpay.accounting.service.EntryType;
 import dev.pedrolucazx.aetherpay.accounting.service.OperationType;
@@ -197,5 +199,72 @@ class PostingConcurrencyIT extends MySqlIntegrationIT {
 		assertThat(available(accountB)).isEqualTo(initialB + ab * amountEach - ba * amountEach);
 		assertThat(ledgerMapper.findPage(accountA, 1000, 0)).hasSize((int) (threads * iterations + 1));
 		assertThat(ledgerMapper.findPage(accountB, 1000, 0)).hasSize((int) (threads * iterations + 1));
+	}
+
+	/** (d) mesmo eventId com payloads divergentes concorrentes: 1 sucesso, N-1 conflito, saldo só do vencedor. */
+	@Test
+	@Order(4)
+	void mesmoEventIdComPayloadsDivergentesTemUmSucessoERestoConflito() throws Exception {
+		long checking = newAccount(AccountKind.CHECKING);
+		long clearing = systemAccountId(SystemCode.PIX_CLEARING);
+		long checkingBefore = available(checking);
+		long clearingBefore = available(clearing);
+		String event = eventId("conf");
+		PostingCommand payloadA = command(event, clearing, checking, 100, OperationType.PIX_RECEIPT);
+		PostingCommand payloadB = new PostingCommand(event, "concorrência", 1L, null, List.of(
+				new PostingCommand.Leg("d", clearing, EntryType.DEBIT, 200, OperationType.PIX_RECEIPT),
+				new PostingCommand.Leg("c", checking, EntryType.CREDIT, 200, OperationType.PIX_RECEIPT)));
+
+		int threads = 6;
+		ExecutorService pool = Executors.newFixedThreadPool(threads);
+		CountDownLatch ready = new CountDownLatch(threads);
+		CountDownLatch start = new CountDownLatch(1);
+		List<Future<Object>> futures = new ArrayList<>();
+		try {
+			for (int t = 0; t < threads; t++) {
+				final PostingCommand command = t % 2 == 0 ? payloadA : payloadB;
+				futures.add(pool.submit(() -> {
+					ready.countDown();
+					start.await();
+					try {
+						return postingService.post(command);
+					} catch (AccountingException ex) {
+						return ex;
+					}
+				}));
+			}
+			assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+			start.countDown();
+			List<Object> outcomes = new ArrayList<>();
+			for (Future<Object> future : futures) {
+				outcomes.add(future.get(30, TimeUnit.SECONDS));
+			}
+			List<PostingResult> results = outcomes.stream()
+					.filter(PostingResult.class::isInstance)
+					.map(PostingResult.class::cast)
+					.toList();
+			List<PostingResult> created = results.stream().filter(result -> !result.duplicate()).toList();
+			List<PostingResult> replays = results.stream().filter(PostingResult::duplicate).toList();
+			assertThat(created).hasSize(1);
+			// Threads com o mesmo payload do vencedor viram replay idempotente; o payload divergente conflita.
+			assertThat(results).hasSize(threads / 2);
+			assertThat(replays).hasSize(threads / 2 - 1);
+			assertThat(results).allSatisfy(result -> {
+				assertThat(result.postingId()).isEqualTo(created.get(0).postingId());
+				assertThat(result.legs()).isEqualTo(created.get(0).legs());
+			});
+			assertThat(outcomes.stream().filter(AccountingException.class::isInstance)
+					.map(AccountingException.class::cast)
+					.filter(ex -> ex.code() == ErrorCode.POSTING_KEY_CONFLICT)
+					.count()).isEqualTo(threads / 2);
+			long winningAmount = created.get(0).legs().get(0).amountCents();
+			assertThat(winningAmount).isIn(100L, 200L);
+			assertThat(available(checking)).isEqualTo(checkingBefore + winningAmount);
+			assertThat(available(clearing)).isEqualTo(clearingBefore - winningAmount);
+			assertThat(ledgerMapper.findByPostingId(created.get(0).postingId())).hasSize(2);
+			assertThat(ledgerMapper.findPage(checking, 1000, 0)).hasSize(1);
+		} finally {
+			pool.shutdownNow();
+		}
 	}
 }

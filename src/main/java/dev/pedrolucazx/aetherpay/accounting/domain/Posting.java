@@ -33,7 +33,6 @@ public record Posting(
 		if (legs == null || legs.size() < 2) {
 			throw invalid("Lançamento precisa de ao menos duas pernas.");
 		}
-		legs = List.copyOf(legs);
 		Set<String> keys = new HashSet<>();
 		long debitTotal = 0;
 		long creditTotal = 0;
@@ -65,6 +64,7 @@ public record Posting(
 		if (debitTotal != creditTotal) {
 			throw new AccountingException(ErrorCode.UNBALANCED_POSTING, "Débitos e créditos não se equilibram.");
 		}
+		legs = List.copyOf(legs);
 	}
 
 	public String postingKey(Leg leg) {

@@ -9,7 +9,7 @@ Spring Boot 4.2.0 Web MVC, Java 21, pacote raiz `dev.pedrolucazx.aetherpay`. `in
 - `domain/`: `Account`, `Balance`, `Posting`, `LedgerEntry` e enums; Java puro, sem framework.
 - `repository/`: mappers MyBatis com SQL explícito (`AccountMapper`, `BalanceMapper`, `LedgerMapper`) e `resources/mappers/accounting/*.xml`.
 - `service/`: `PostingService` (ledger de partidas dobradas, idempotente por `posting_key`, locks na ordem `account_id ASC`) e `AccountService` (abertura idempotente, consulta e extrato paginado). Superfície pública em `service/` inclui `PostingCommand`/`PostingResult`, `CreateAccountCommand`/`AccountView`, `LedgerPage`/`LedgerEntryView` e os espelhos dos enums, com teste de paridade (`EnumParityTest`, ADR 034).
-- `web/`: `AccountController` (`POST /accounts`, `GET /accounts/{id}`, `GET /accounts/{id}/ledger`) e `AccountExceptionHandler` (`@RestControllerAdvice` do módulo, Problem Details + `code`, ADR 033). Cada módulo terá o próprio advice porque `infrastructure/` não pode importar módulos (ArchUnit A5).
+- `web/`: `AccountController` (`POST /accounts`, `GET /accounts/{id}`, `GET /accounts/{id}/ledger`) e `AccountExceptionHandler` (`@RestControllerAdvice` sem escopo de controller, Problem Details + `code`, ADR 033). O advice trata 405/415 (resolvidos sem `HandlerMethod`) e `AccountingException` lançada via porta pública por controllers de outros módulos; `infrastructure/` segue sem importar módulos (ArchUnit A5).
 
 Flyway aplica `V1` (schema), `V2` (triggers append-only em `ledger_entries`) e `V3` (seed das 5 contas `SYSTEM`) no MySQL. Fronteiras travadas por ArchUnit (`ArchitectureRulesTest` A1–A6). Redis e Kafka seguem sem uso no código; `compose.yaml` sobe MySQL, Redis e Kafka (perfis `dev`/`test`/`chaos`, mesmos três serviços).
 

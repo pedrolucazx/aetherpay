@@ -3,6 +3,7 @@ package dev.pedrolucazx.aetherpay.accounting.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -133,5 +134,13 @@ class PostingTest {
 				leg("d2", 3, EntryType.DEBIT, Long.MAX_VALUE, OperationType.PURCHASE_CAPTURE),
 				leg("c2", 4, EntryType.CREDIT, Long.MAX_VALUE, OperationType.PURCHASE_CAPTURE))))
 				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.AMOUNT_OVERFLOW));
+	}
+
+	@Test
+	void pernaNulaRejeitadaComInvalidPostingSemNullPointer() {
+		assertThatThrownBy(() -> posting(Arrays.asList(
+				leg("d", 1, EntryType.DEBIT, 100, OperationType.PURCHASE_CAPTURE),
+				null)))
+				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_POSTING));
 	}
 }

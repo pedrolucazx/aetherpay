@@ -6,9 +6,12 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +21,7 @@ import dev.pedrolucazx.aetherpay.accounting.domain.Balance;
 import dev.pedrolucazx.aetherpay.accounting.domain.EntryType;
 import dev.pedrolucazx.aetherpay.accounting.domain.ErrorCode;
 import dev.pedrolucazx.aetherpay.accounting.domain.LedgerEntry;
+import dev.pedrolucazx.aetherpay.accounting.domain.Leg;
 import dev.pedrolucazx.aetherpay.accounting.domain.OperationType;
 import dev.pedrolucazx.aetherpay.accounting.domain.Posting;
 import dev.pedrolucazx.aetherpay.accounting.repository.AccountMapper;
@@ -32,6 +36,8 @@ import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
  */
 @Service
 public class PostingService {
+
+	private static final Logger log = LoggerFactory.getLogger(PostingService.class);
 
 	private final AccountMapper accountMapper;
 	private final BalanceMapper balanceMapper;
@@ -48,19 +54,10 @@ public class PostingService {
 		Posting posting = toDomain(command);
 
 		Set<Long> accountIdSet = new HashSet<>();
-		for (var leg : command.legs()) {
+		for (Leg leg : posting.legs()) {
 			accountIdSet.add(leg.accountId());
 		}
 		List<Long> accountIds = accountIdSet.stream().sorted().toList();
-
-		List<Balance> locked = balanceMapper.lockBalancesForUpdate(accountIds);
-		if (locked.size() != accountIds.size()) {
-			throw new AccountingException(ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente.");
-		}
-		Map<Long, Balance> balances = new HashMap<>();
-		for (Balance balance : locked) {
-			balances.put(balance.accountId(), balance);
-		}
 
 		List<AccountRef> refs = accountMapper.findKindAndStatusByIds(accountIds);
 		Map<Long, AccountRef> refsById = new HashMap<>();
@@ -71,29 +68,58 @@ public class PostingService {
 			throw new AccountingException(ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente.");
 		}
 
+		List<Balance> locked = balanceMapper.lockBalancesForUpdate(accountIds);
+		if (locked.size() != accountIds.size()) {
+			log.error("Registro de saldo ausente para as contas {}", accountIds);
+			throw new IllegalStateException("Registro de saldo ausente para as contas " + accountIds);
+		}
+		Map<Long, Balance> balances = new HashMap<>();
+		for (Balance balance : locked) {
+			balances.put(balance.accountId(), balance);
+		}
+
 		String postingId = UUID.randomUUID().toString();
 		List<AppliedLeg> appliedLegs = new ArrayList<>();
 		List<LedgerEntry> entries = new ArrayList<>();
-		for (int i = 0; i < posting.legs().size(); i++) {
-			var domainLeg = posting.legs().get(i);
-			var serviceLeg = command.legs().get(i);
-			AccountRef ref = refsById.get(domainLeg.accountId());
-			Balance current = balances.get(domainLeg.accountId());
-			Balance.Applied applied = current.apply(ref.kind(), ref.status(), domainLeg.side(),
-					domainLeg.amountCents(), domainLeg.operation());
-			balances.put(domainLeg.accountId(), applied.balance());
-			appliedLegs.add(new AppliedLeg(serviceLeg.legKey(), serviceLeg.accountId(), serviceLeg.side(),
-					serviceLeg.amountCents(), applied.balanceAfterCents()));
-			entries.add(new LedgerEntry(null, UUID.randomUUID().toString(), postingId,
-					posting.postingKey(domainLeg), posting.transactionId(), posting.pixReceiptId(),
-					domainLeg.accountId(), domainLeg.side(), domainLeg.operation(), domainLeg.amountCents(),
-					applied.balanceAfterCents(), posting.description(), null));
+		try {
+			for (int i = 0; i < posting.legs().size(); i++) {
+				Leg domainLeg = posting.legs().get(i);
+				PostingCommand.Leg serviceLeg = command.legs().get(i);
+				AccountRef ref = refsById.get(domainLeg.accountId());
+				Balance current = balances.get(domainLeg.accountId());
+				Balance.Applied applied = current.apply(ref.kind(), ref.status(), domainLeg.side(),
+						domainLeg.amountCents(), domainLeg.operation());
+				balances.put(domainLeg.accountId(), applied.balance());
+				appliedLegs.add(new AppliedLeg(serviceLeg.legKey(), serviceLeg.accountId(), serviceLeg.side(),
+						serviceLeg.amountCents(), applied.balanceAfterCents()));
+				entries.add(new LedgerEntry(null, UUID.randomUUID().toString(), postingId,
+						posting.postingKey(domainLeg), posting.transactionId(), posting.pixReceiptId(),
+						domainLeg.accountId(), domainLeg.side(), domainLeg.operation(), domainLeg.amountCents(),
+						applied.balanceAfterCents(), posting.description(), null));
+			}
+		} catch (AccountingException ex) {
+			// Repetição de um lançamento já efetivado continua idempotente mesmo se saldo/status
+			// deixaram de permitir a regra de negócio depois da gravação original.
+			PostingResult replay = resolveExisting(posting, command, ex, false);
+			if (replay != null) {
+				return replay;
+			}
+			throw ex;
 		}
 
+		int inserted;
 		try {
-			ledgerMapper.insertEntries(entries);
+			inserted = ledgerMapper.insertEntries(entries);
 		} catch (DuplicateKeyException ex) {
-			return handleDuplicate(ex, entries, command, appliedLegs);
+			if (!DuplicateKeyConstraints.isOn(ex, "ledger_entries", "posting_key")) {
+				log.error("DuplicateKeyException inesperada ao inserir pernas do ledger", ex);
+				throw ex;
+			}
+			return resolveExisting(posting, command, ex, true);
+		}
+		if (inserted != entries.size()) {
+			log.error("INSERT do ledger afetou {} linhas, esperado {}", inserted, entries.size());
+			throw new IllegalStateException("Inserção do ledger afetou " + inserted + " linhas.");
 		}
 
 		for (Long accountId : accountIds) {
@@ -106,62 +132,91 @@ public class PostingService {
 		return new PostingResult(postingId, false, appliedLegs);
 	}
 
-	private PostingResult handleDuplicate(DuplicateKeyException ex, List<LedgerEntry> entries,
-			PostingCommand command, List<AppliedLeg> requestedLegs) {
-		List<String> keys = entries.stream().map(LedgerEntry::postingKey).toList();
+	/**
+	 * Confirma se as chaves pedidas correspondem exatamente ao lançamento original (mesmo
+	 * {@code posting_id}, todas as pernas originais e mesmo conteúdo). {@code mustResolve=false}
+	 * devolve {@code null} quando nenhuma chave existe, para o chamador relançar o erro de negócio.
+	 */
+	private PostingResult resolveExisting(Posting posting, PostingCommand command, Throwable cause,
+			boolean mustResolve) {
+		List<String> keys = posting.legs().stream().map(posting::postingKey).toList();
 		List<LedgerEntry> existing = ledgerMapper.lockEntriesByPostingKeys(keys);
-		if (existing.size() != entries.size()) {
-			throw conflict();
+		if (existing.isEmpty()) {
+			if (!mustResolve) {
+				return null;
+			}
+			log.error("DuplicateKeyException em posting_key sem registro correspondente", cause);
+			throw new IllegalStateException("Duplicata de posting_key sem registro correspondente.", cause);
+		}
+		if (existing.size() != keys.size()) {
+			throw conflict(cause);
 		}
 		String originalPostingId = existing.get(0).postingId();
-		Map<String, LedgerEntry> byKey = new LinkedHashMap<>();
+		Map<String, LedgerEntry> existingByKey = new LinkedHashMap<>();
 		for (LedgerEntry entry : existing) {
-			if (!originalPostingId.equals(entry.postingId())) {
-				throw conflict();
+			if (!Objects.equals(originalPostingId, entry.postingId())
+					|| existingByKey.put(entry.postingKey(), entry) != null) {
+				throw conflict(cause);
 			}
-			byKey.put(entry.postingKey(), entry);
+		}
+		if (originalPostingId == null) {
+			throw conflict(cause);
+		}
+		List<LedgerEntry> originalEntries = ledgerMapper.findEntriesByPostingIdForShare(originalPostingId);
+		if (originalEntries.size() != keys.size()) {
+			throw conflict(cause);
+		}
+		Map<String, LedgerEntry> originalByKey = new HashMap<>();
+		for (LedgerEntry entry : originalEntries) {
+			if (!originalPostingId.equals(entry.postingId())
+					|| originalByKey.put(entry.postingKey(), entry) != null) {
+				throw conflict(cause);
+			}
+		}
+		if (!originalByKey.keySet().equals(new HashSet<>(keys))) {
+			throw conflict(cause);
 		}
 		List<AppliedLeg> legs = new ArrayList<>();
-		for (int i = 0; i < entries.size(); i++) {
-			LedgerEntry requested = entries.get(i);
-			LedgerEntry original = byKey.get(requested.postingKey());
-			if (original == null || !sameContent(requested, original)) {
-				throw conflict();
+		for (int i = 0; i < posting.legs().size(); i++) {
+			Leg domainLeg = posting.legs().get(i);
+			PostingCommand.Leg serviceLeg = command.legs().get(i);
+			LedgerEntry original = originalByKey.get(posting.postingKey(domainLeg));
+			if (original == null || !sameContent(domainLeg, posting, original)) {
+				throw conflict(cause);
 			}
-			AppliedLeg leg = requestedLegs.get(i);
-			legs.add(new AppliedLeg(leg.legKey(), leg.accountId(), leg.side(), leg.amountCents(),
-					original.balanceAfterCents()));
+			legs.add(new AppliedLeg(serviceLeg.legKey(), serviceLeg.accountId(), serviceLeg.side(),
+					serviceLeg.amountCents(), original.balanceAfterCents()));
 		}
 		return new PostingResult(originalPostingId, true, legs);
 	}
 
-	private static boolean sameContent(LedgerEntry requested, LedgerEntry original) {
+	private static boolean sameContent(Leg requested, Posting posting, LedgerEntry original) {
 		return requested.accountId() == original.accountId()
-				&& requested.entryType() == original.entryType()
+				&& requested.side() == original.entryType()
 				&& requested.amountCents() == original.amountCents()
-				&& requested.operationType() == original.operationType()
-				&& java.util.Objects.equals(requested.transactionId(), original.transactionId())
-				&& java.util.Objects.equals(requested.pixReceiptId(), original.pixReceiptId())
-				&& java.util.Objects.equals(requested.description(), original.description());
+				&& requested.operation() == original.operationType()
+				&& Objects.equals(posting.transactionId(), original.transactionId())
+				&& Objects.equals(posting.pixReceiptId(), original.pixReceiptId())
+				&& Objects.equals(posting.description(), original.description());
 	}
 
-	private static AccountingException conflict() {
+	private static AccountingException conflict(Throwable cause) {
 		return new AccountingException(ErrorCode.POSTING_KEY_CONFLICT,
-				"Chave de lançamento já existe com conteúdo diferente.");
+				"Chave de lançamento já existe com conteúdo diferente.", cause);
 	}
 
 	private static Posting toDomain(PostingCommand command) {
 		if (command == null) {
 			throw new AccountingException(ErrorCode.INVALID_POSTING, "Comando obrigatório.");
 		}
-		List<dev.pedrolucazx.aetherpay.accounting.domain.Leg> legs = null;
+		List<Leg> legs = null;
 		if (command.legs() != null) {
 			legs = new ArrayList<>();
 			for (var leg : command.legs()) {
 				if (leg == null || leg.side() == null || leg.operation() == null) {
 					throw new AccountingException(ErrorCode.INVALID_POSTING, "Perna inválida.");
 				}
-				legs.add(new dev.pedrolucazx.aetherpay.accounting.domain.Leg(
+				legs.add(new Leg(
 						leg.legKey(),
 						leg.accountId(),
 						EntryType.valueOf(leg.side().name()),

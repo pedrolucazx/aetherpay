@@ -43,6 +43,8 @@ Colunas da spec §3: `id`, `entry_uuid` VARCHAR(64) UNIQUE, `posting_id` VARCHAR
 
 Índices da spec: `idx_ledger_account_created (account_id, created_at)`, `idx_ledger_posting (posting_id)`, mais os UNIQUE de `entry_uuid` e `posting_key`.
 
+`[Δ]` `BalanceRecord` 1:1 com `Account`: conta existente sem registro de saldo é inconsistência interna (`IllegalStateException` logada, 5xx), nunca `ACCOUNT_NOT_FOUND` nem `EXTERNAL_ID_CONFLICT`; `DuplicateKeyException` só é traduzida para conflito de negócio quando a constraint é `accounts.external_id` ou `ledger_entries.posting_key` (outras são relançadas com causa). Na repetição de lançamento, a verificação de duplicata compara o conjunto completo de pernas do `posting_id` original (`findEntriesByPostingIdForShare`), não só as chaves pedidas — subconjunto/sobra é `POSTING_KEY_CONFLICT`. `posting_key`/`entry_uuid` continuam `VARCHAR(64)`/`VARCHAR(160)` como na spec; `created_at` é escrito/lido com sessão UTC (`Hikari connection-init-sql`).
+
 Sem `updated_at`: a linha nunca muda.
 
 ### Posting (conceito, sem tabela)

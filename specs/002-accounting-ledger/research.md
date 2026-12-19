@@ -32,8 +32,8 @@ Decisão · Racional · Alternativas. Sem `NEEDS CLARIFICATION`; itens que depen
 
 ## D4 — Lock ordenado, em tabela única
 
-- **Decisão**: `lockBalancesForUpdate(ids)` lê só `balance_records` (`WHERE account_id IN (...) ORDER BY account_id ASC FOR UPDATE`), igual à spec §5.2; `kind`/`status` vêm de uma segunda leitura **sem lock** em `accounts` (`kind` imutável; nenhuma API muda `status`). O serviço ordena e deduplica os ids antes de chamar e confere `rows == ids.size()` (senão `ACCOUNT_NOT_FOUND`).
-- **Racional**: no InnoDB, `FOR UPDATE` trava as linhas na ordem em que o plano de acesso as visita, **não** na ordem do `ORDER BY` se houver filesort. Em tabela única com range na PK a visita é ascendente. Um `JOIN` com `accounts` poderia reordenar a visita e reabrir deadlock.
+- **Decisão**: `findKindAndStatusByIds(ids)` lê `kind`/`status` **sem lock** em `accounts` antes de travar saldos (conta ausente → `ACCOUNT_NOT_FOUND` sem tocar `balance_records`); em seguida `lockBalancesForUpdate(ids)` lê só `balance_records` (`WHERE account_id IN (...) ORDER BY account_id ASC FOR UPDATE`), igual à spec §5.2. O serviço ordena e deduplica os ids antes de chamar e confere `locked.size() == ids.size()`; faltar saldo com conta existente é inconsistência interna (`IllegalStateException`, log `error`, 5xx), não `ACCOUNT_NOT_FOUND`.
+- **Racional**: no InnoDB, `FOR UPDATE` trava as linhas na ordem em que o plano de acesso as visita, **não** na ordem do `ORDER BY` se houver filesort. Em tabela única com range na PK a visita é ascendente. Um `JOIN` com `accounts` poderia reordenar a visita e reabrir deadlock. `kind` é imutável e `status` só muda por API futura; a leitura sem lock anterior é aceita como risco residual até existir transição de status concorrente.
 - **Alternativas**: `JOIN ... FOR UPDATE OF b` (frágil ao otimizador); um `SELECT ... FOR UPDATE` por conta em loop (mais round-trips, mesma ordem; só se o `IN` provar problema no IT).
 - Escrita do saldo: `UPDATE balance_records SET ..., version = version + 1 WHERE account_id = ? AND version = ?`; `rows != 1` → erro interno (não deveria ocorrer com o lock; é a checagem adicional de `ARCHITECTURE.md`).
 
@@ -42,24 +42,26 @@ Decisão · Racional · Alternativas. Sem `NEEDS CLARIFICATION`; itens que depen
 Ordem dentro do `@Transactional` (REQUIRED) de `PostingService.post`:
 
 1. Validar `Posting` no domínio (sem tocar no banco).
-2. `lockBalancesForUpdate` (ordenado ASC, deduplicado) → serializa lançamentos sobre as mesmas contas.
-3. Carregar `kind`/`status`; `ACCOUNT_NOT_FOUND` se faltar.
-4. Aplicar as pernas em memória (`Balance.apply`).
+2. Ler `kind`/`status` sem lock (`ACCOUNT_NOT_FOUND` sem tocar saldos); faltar conta/registro de saldo depois é anomalia interna.
+3. `lockBalancesForUpdate` (ordenado ASC, deduplicado) → serializa lançamentos sobre as mesmas contas.
+4. Aplicar as pernas em memória (`Balance.apply`) dentro de `try/catch (AccountingException)`: se a regra de saldo/limite/status falhar, consultar as `posting_key` com `FOR UPDATE` (só existem chaves se o lançamento já foi gravado; `IN` de chave existente não pega gap lock) e, se todas as pernas pedidas existirem com o conteúdo idêntico ao original completo, devolver `duplicate = true`; senão relançar o erro original (`resolveExisting(..., mustResolve=false)`).
 5. `INSERT` multi-linha das pernas.
-6. `DuplicateKeyException` (o MySQL reverte só a instrução, não a transação): `SELECT ... WHERE posting_key IN (...) FOR UPDATE`, agora sobre chaves que existem (lock de registro):
-   - **todas** existem com o mesmo `posting_id`, mesmo número de pernas e mesmo conteúdo (conta, sentido, valor, operação, origem, descrição) → `PostingResult(duplicate = true)` com o original, **zero efeito** nos saldos;
-   - qualquer outra combinação → `POSTING_KEY_CONFLICT` (FR-011).
-7. Só se o insert passou: `UPDATE` dos saldos.
+6. `DuplicateKeyException` (o MySQL reverte só a instrução, não a transação): classificar apenas se a mensagem da constraint for `ledger_entries.posting_key` (`DuplicateKeyConstraints.isOn`); duplicata em `entry_uuid` ou outra constraint é logada e relançada sem tradução, com causa. Em `posting_key`, ler as chaves pedidas com `FOR UPDATE` (agora existem; lock de registro, não de gap) e:
+   - **todas** as chaves pedidas existem, com o mesmo `posting_id` não nulo, **mesmo número e mesmo conjunto de pernas do lançamento original** (`findEntriesByPostingIdForShare`, leitura corrente `FOR SHARE`), e mesmo conteúdo (conta, sentido, valor, operação, origem, descrição) → `PostingResult(duplicate = true)` com o original, **zero efeito** nos saldos;
+   - qualquer outra combinação (subconjunto, perna faltante/extra, `posting_id` misto, conteúdo divergente) → `POSTING_KEY_CONFLICT` com `cause` encadeada (FR-011);
+   - `DuplicateKeyException` de `posting_key` sem registro visível após o retorno do lock → erro interno (`IllegalStateException` com `cause`, log `error`), nunca duplicata.
+7. Só se o insert passou: conferir linhas afetadas (`== entries.size()`) e `UPDATE` dos saldos (`rows == 1`). Anomalias de contagem viram `IllegalStateException` logada, nunca duplicata/`ACCOUNT_NOT_FOUND`.
 
 - **Rejeitado**: leitura travante das `posting_key` antes do insert. Chave inexistente no índice UNIQUE pega **gap lock**; gap locks são compatíveis entre si, então dois lançamentos novos em contas disjuntas (chaves no mesmo gap, quase sempre o supremum num ledger pequeno) travam o gap e bloqueiam o insert um do outro → deadlock. Isolamento por método não resolve: o chamador (`payment`, regra 6) abre a transação e o REQUIRED ignora o isolamento interno.
 - **Rejeitado**: `INSERT IGNORE`/`ON DUPLICATE KEY` (esconde divergência de conteúdo); READ COMMITTED no datasource (decisão de projeto todo).
-- Erros de lock (`CannotAcquireLockException`, timeout 3 s) **não são engolidos**: sobem ao chamador.
-- Prova: T017(c), contas disjuntas com chaves novas em ledger quase vazio.
+- Erros de lock (`CannotAcquireLockException`, timeout 3 s) **não são engolidos**: sobem ao chamador (teste `PostingServiceIT.lockWaitTimeoutNaoEVistoComoDuplicata`). O mesmo vale para anomalias internas: não viram erro de domínio.
+- Causas encadeadas (`AccountingException(code, message, cause)`) e log `error` nas anomalias internas/duplicatas inesperadas preservam diagnóstico sem vazar SQL na resposta.
+- Prova: T017(c) contas disjuntas com chaves novas; T042 replay após saldo insuficiente/bloqueio, subset de 4 pernas, snapshot REPEATABLE READ antigo, timeout de lock e divergência concorrente.
 
 ## D6 — Append-only no banco (FR-013) e seus tetos
 
 - **Decisão**: `V2` cria `ledger_entries_no_update` (`BEFORE UPDATE`) e `ledger_entries_no_delete` (`BEFORE DELETE`), cada um **uma instrução** `SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = ...`. Sem `BEGIN ... END`, logo sem `DELIMITER` no Flyway.
-- **Riscos verificáveis**: (a) criar trigger com binlog ligado exige `SUPER` ou `log_bin_trust_function_creators=1` (ERRO 1419) para usuário não-root; a imagem `mysql:8.0` do Testcontainers conecta com o usuário de teste e o `compose.yaml` com `MYSQL_USER`. Primeiro RED do `LedgerAppendOnlyIT` prova; se falhar, acrescentar `--log-bin-trust-function-creators=1` ao container do IT e ao `compose.yaml` (config de infra, não dependência). (b) Flyway com `flyway-mysql` aceita a instrução única. (c) O `compose.yaml` e `MySqlIntegrationIT` também fixam `--default-time-zone=+00:00` (o `createdAt` é lido como UTC) e `--collation-server=utf8mb4_bin`; `SchemaConstraintsIT` confere sessão UTC, collation e tipos `VARCHAR(64)` de `ledger_entries`.
+- **Riscos verificáveis**: (a) criar trigger com binlog ligado exige `SUPER` ou `log_bin_trust_function_creators=1` (ERRO 1419) para usuário não-root; o `compose.yaml` usa `MYSQL_USER` e leva `--log-bin-trust-function-creators=1`; `SchemaConstraintsIT` migra um banco novo via Flyway como usuário `aetherpay` (não-root) e confere os dois triggers. (b) Flyway com `flyway-mysql` aceita a instrução única. (c) `compose.yaml` fixa `--default-time-zone=+00:00` e `--collation-server=utf8mb4_bin`; além disso a aplicação fixa a sessão com `spring.datasource.hikari.connection-init-sql=SET time_zone = '+00:00'`. O IT do MySQL roda o servidor em `--default-time-zone=-03:00` e `SchemaConstraintsIT` confere `@@global.time_zone = -03:00`, `@@session.time_zone = +00:00` (Hikari) e collation `utf8mb4_bin`, provando que o `createdAt` UTC não depende do TZ do servidor nem do host da JVM. `SchemaConstraintsIT` também confere tipos `VARCHAR(64)` e flags do Compose/`application.properties`.
 - **Tetos conhecidos (documentar no ADR 034)**: `TRUNCATE` e `DROP TABLE` não disparam trigger; quem tem `DROP/ALTER` ou `TRIGGER` pode removê-lo. Mitigação fora desta feature: usuário da aplicação sem `UPDATE/DELETE/TRUNCATE` em `ledger_entries` (privilégio). O `GRANT` fica de fora porque o Compose usa um único usuário; registrar como pendência de hardening, não fingir cobertura.
 - **Efeito em teste**: ver plan (Armadilhas). `INSERT` continua livre.
 
@@ -79,7 +81,7 @@ Ordem dentro do `@Transactional` (REQUIRED) de `PostingService.post`:
 ## D9 — `POST /accounts` idempotente por `external_id` (ADR 032)
 
 - **Decisão**: dentro de `@Transactional`: `INSERT accounts` + `INSERT balance_records`; `DuplicateKeyException` em `external_id` → ler a conta existente e comparar `(kind, ownerExternalId, creditLimitCents, closingDay, dueDay)`: igual → devolve a existente (`200`); diferente → `EXTERNAL_ID_CONFLICT` (`409`). Criação nova → `201`.
-- **Racional**: cumpre a regra 7 até o filtro da Onda 2 (ADR 009) sem tabela nova. A corrida de dois `POST` iguais: um insere, o outro cai no `UNIQUE` e relê; o commit do primeiro já é visível porque o `DuplicateKeyException` só retorna após o lock de índice ser liberado. **Decisão validada no IT**: a releitura no `DuplicateKeyException` usa `FOR SHARE` (`findByExternalIdForShare`/`findByAccountIdForShare`), leitura corrente que enxerga o commit mesmo se o chamador já tiver snapshot REPEATABLE READ antigo na transação externa; sem isso, um `create` idempotente dentro de transação com leitura prévia devolveria `409` em vez da conta existente.
+- **Racional**: cumpre a regra 7 até o filtro da Onda 2 (ADR 009) sem tabela nova. A corrida de dois `POST` iguais: um insere, o outro cai no `UNIQUE` e relê; o commit do primeiro já é visível porque o `DuplicateKeyException` só retorna após o lock de índice ser liberado. **Decisão validada no IT**: a releitura no `DuplicateKeyException` usa `FOR SHARE` (`findByExternalIdForShare`/`findByAccountIdForShare`), leitura corrente que enxerga o commit mesmo se o chamador já tiver snapshot REPEATABLE READ antigo na transação externa; sem isso, um `create` idempotente dentro de transação com leitura prévia devolveria `409` em vez da conta existente. `DuplicateKeyException` só é classificada como `EXTERNAL_ID_CONFLICT` se a constraint for `accounts.external_id`; conta/saldo ausente após duplicata, `INSERT` com contagem divergente e anomalias de saldo viram `IllegalStateException` logada com `cause` (erro interno/5xx), nunca `ACCOUNT_NOT_FOUND`/`EXTERNAL_ID_CONFLICT`; o conflito real encadeia a `DuplicateKeyException` como causa. Corrida com payloads divergentes no `AccountServiceIT` cobre 1 criada + 1 existente do payload vencedor + N-2 conflitos.
 - **Alternativas**: exigir header `Idempotency-Key` já (duplicaria o filtro da Onda 2 e "nome do header a definir"); `SELECT` antes do `INSERT` (TOCTOU).
 
 ## D10 — Problem Details (ADR 033)
@@ -98,8 +100,8 @@ Ordem dentro do `@Transactional` (REQUIRED) de `PostingService.post`:
 | `ACCOUNT_NOT_ACTIVE` | 422 | Conflicts #6 |
 | `AMOUNT_OVERFLOW` | 422 | `addExact` estourou |
 
-- `type`, `title` e `detail` em português; `detail` nunca carrega SQL, stack nem nome de classe (FR-018). `spring.mvc.problemdetails.enabled=true` cobre `HttpMessageNotReadable` etc.; confirmar o nome da propriedade no Boot 4.2 no primeiro `@WebMvcTest` (se mudou, tratar no advice do módulo).
-- Advice no módulo: Conflicts #3.
+- `type` (`about:blank`), `title` e `detail` em português; `detail` nunca carrega SQL, stack nem nome de classe (FR-018). O advice do módulo (`AccountExceptionHandler`, em `accounting/web/`) trata diretamente `AccountingException`, `HttpMessageNotReadableException`, `MethodArgumentTypeMismatchException`, `HttpRequestMethodNotSupportedException` (405 `VALIDATION_ERROR`) e `HttpMediaTypeNotSupportedException` (415 `VALIDATION_ERROR`). Ele é registrado **sem escopo de controller** (`@RestControllerAdvice`): 405/415 chegam ao resolver com `HandlerMethod == null`, e advice restrito por `basePackageClasses` não é consultado nesse caso; sem escopo, também cobre `AccountingException` lançada via porta pública por controllers de outros módulos. `detail` de 405/415 é mensagem genérica, sem nome de método/classe.
+- Também coberto: JSON malformado/`kind` desconhecido → 400; todos os 6 códigos de negócio 422 → Problem Details + `code`; 405 `PUT /accounts/x` e 415 `POST /accounts` `text/plain` no `AccountControllerWebTest`.
 
 ## D11 — Paginação do extrato
 
@@ -112,13 +114,14 @@ Ordem dentro do `@Transactional` (REQUIRED) de `PostingService.post`:
 
 | Alvo | Tipo | Cobre |
 |---|---|---|
-| `Posting`/`Leg`/`Balance` | unitário puro | US1 cen. 3, 4, 5; Σ; overflow; barreiras por tipo; status |
-| `AccountControllerWebTest` | `@WebMvcTest` | US2 cen. 4, US3 cen. 3; Problem Details; sem vazamento (FR-018) |
-| `PostingServiceIT` | Testcontainers | US1 cen. 1–2; atomicidade; `balance_after` por perna; duplicata; conflito; invariante Σ e saldo = Σ pernas (SC-001) |
-| `PostingConcurrencyIT` | N threads, `CountDownLatch` | SC-002 (mesmo posting N vezes), SC-004 (contas em ordens opostas, 0 deadlock, 0 update perdido) |
+| `Posting`/`Leg`/`Balance` | unitário puro | US1 cen. 3, 4, 5; Σ; overflow (crédito, débito, `credit_used`, `credit_used + credit_reserved` em cartão); barreiras por tipo; status; perna nula em `Posting` |
+| `AccountControllerWebTest` | `@WebMvcTest` | US2 cen. 4, US3 cen. 3; Problem Details; sem vazamento (FR-018); 405/415 e os 6 códigos 422 |
+| `AccountServiceTest` / `PostingServiceTest` | unitário Mockito | classificação de `DuplicateKeyException` (constraint esperada vs inesperada), anomalias internas sem causa/visibilidade, contagem de linhas de INSERT/UPDATE, replay quando `apply` falha, causas encadeadas, subset/misto/conteúdo divergente |
+| `PostingServiceIT` | Testcontainers | US1 cen. 1–2; atomicidade; `balance_after` por perna; duplicata; conflito; invariante Σ e saldo = Σ pernas (SC-001); replay após saldo/status mudarem; subset de 4 pernas; snapshot READ REPEATABLE antigo; timeout de lock (3 s) sem efeito parcial |
+| `PostingConcurrencyIT` | N threads, `CountDownLatch` | SC-002 (mesmo posting N vezes), SC-004 (contas em ordens opostas, 0 deadlock, 0 update perdido); mesmo `eventId` com payloads divergentes → 1 efeito + replays + conflitos |
 | `LedgerAppendOnlyIT` | Testcontainers | FR-013: `UPDATE`/`DELETE` por SQL cru falham com `SQLSTATE 45000`; `INSERT` ok |
-| `AccountServiceIT` / `SystemSeedIT` | Testcontainers | US2 cen. 1–3; idempotência/409 de `POST /accounts` (inclui snapshot REPEATABLE READ antigo); extrato e `balance_after` = saldo (US3 cen. 1–2) |
-| `SchemaConstraintsIT` | Testcontainers | sessão UTC/collation `utf8mb4_bin`, `createdAt` sem deslocamento, `VARCHAR(64)` da spec, CHECKs `accounts`/`balance_records` |
+| `AccountServiceIT` / `SystemSeedIT` | Testcontainers | US2 cen. 1–3; idempotência/409 de `POST /accounts` (inclui snapshot REPEATABLE READ antigo e corrida com payloads divergentes); validações `VALIDATION_ERROR` e `balance` de conta inexistente; extrato e `balance_after` = saldo (US3 cen. 1–2) |
+| `SchemaConstraintsIT` | Testcontainers | servidor MySQL em `--default-time-zone=-03:00` e sessão Hikari em `+00:00`; collation `utf8mb4_bin`; `createdAt` sem deslocamento; `VARCHAR(64)` da spec; CHECKs `accounts`/`balance_records`; flags de Compose/`application.properties`; Flyway como usuário não-root criando os 2 triggers |
 | `ArchitectureRulesTest` (existente) | ArchUnit | FR-020: A1–A6 passam com as classes novas; sem regra nova |
 | paridade de enums | unitário | espelhos em `service/` = enums de `domain/` (Conflicts #1) |
 

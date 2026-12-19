@@ -38,7 +38,8 @@ abstract class MySqlIntegrationIT {
 			.withCommand("--innodb-lock-wait-timeout=3",
 					"--character-set-server=utf8mb4",
 					"--collation-server=utf8mb4_bin",
-					"--default-time-zone=+00:00");
+					"--default-time-zone=-03:00",
+					"--log-bin-trust-function-creators=1");
 
 	static {
 		MYSQL.start();

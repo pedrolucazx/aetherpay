@@ -3,7 +3,10 @@ package dev.pedrolucazx.aetherpay.accounting;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -11,10 +14,13 @@ import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import javax.sql.DataSource;
 
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -35,10 +41,62 @@ class SchemaConstraintsIT extends MySqlIntegrationIT {
 		try (Connection connection = dataSource.getConnection();
 				Statement statement = connection.createStatement();
 				ResultSet rs = statement.executeQuery(
-						"SELECT @@session.time_zone, @@collation_server")) {
+						"SELECT @@global.time_zone, @@session.time_zone, @@collation_server")) {
 			assertThat(rs.next()).isTrue();
-			assertThat(rs.getString(1)).isEqualTo("+00:00");
-			assertThat(rs.getString(2)).isEqualTo("utf8mb4_bin");
+			// Servidor em -03:00 de propósito: Hikari força UTC em toda sessão da aplicação.
+			assertThat(rs.getString(1)).isEqualTo("-03:00");
+			assertThat(rs.getString(2)).isEqualTo("+00:00");
+			assertThat(rs.getString(3)).isEqualTo("utf8mb4_bin");
+		}
+	}
+
+	@Test
+	void composeEFlagsDoMysqlCobremFusoCollationTriggersELockTimeout() throws Exception {
+		String compose = Files.readString(Path.of("compose.yaml"));
+		assertThat(compose).contains(
+				"--innodb-lock-wait-timeout=3",
+				"--character-set-server=utf8mb4",
+				"--collation-server=utf8mb4_bin",
+				"--default-time-zone=+00:00",
+				"--log-bin-trust-function-creators=1");
+		String properties = Files.readString(Path.of("src/main/resources/application.properties"));
+		assertThat(properties).contains("spring.datasource.hikari.connection-init-sql=SET time_zone = '+00:00'");
+	}
+
+	@Test
+	void flywayMigraBancoNovoComoUsuarioNaoRootComTriggers() throws Exception {
+		String db = "fly_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+		try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+				Statement statement = root.createStatement()) {
+			statement.execute("CREATE DATABASE " + db + " CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
+			statement.execute("GRANT ALL PRIVILEGES ON " + db + ".* TO 'aetherpay'@'%'");
+		}
+		String url = MYSQL.getJdbcUrl().replace("/" + MYSQL.getDatabaseName(), "/" + db);
+		assertThat(url).doesNotContain(MYSQL.getDatabaseName());
+		var result = Flyway.configure()
+				.dataSource(url, "aetherpay", "aetherpay")
+				.locations("classpath:db/migration")
+				.load()
+				.migrate();
+		assertThat(result.migrationsExecuted).isEqualTo(3);
+
+		List<String> triggers = new ArrayList<>();
+		try (Connection connection = DriverManager.getConnection(url, "aetherpay", "aetherpay");
+				PreparedStatement ps = connection.prepareStatement(
+						"SELECT TRIGGER_NAME FROM information_schema.TRIGGERS "
+								+ "WHERE TRIGGER_SCHEMA = ? AND EVENT_OBJECT_TABLE = 'ledger_entries' "
+								+ "ORDER BY TRIGGER_NAME")) {
+			ps.setString(1, db);
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) {
+					triggers.add(rs.getString(1));
+				}
+			}
+		}
+		assertThat(triggers).containsExactly("ledger_entries_no_delete", "ledger_entries_no_update");
+		try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+				Statement statement = root.createStatement()) {
+			statement.execute("DROP DATABASE " + db);
 		}
 	}
 

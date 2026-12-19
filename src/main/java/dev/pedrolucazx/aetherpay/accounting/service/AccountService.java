@@ -3,6 +3,8 @@ package dev.pedrolucazx.aetherpay.accounting.service;
 import java.util.List;
 import java.util.Objects;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +25,7 @@ import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
 @Service
 public class AccountService {
 
+	private static final Logger log = LoggerFactory.getLogger(AccountService.class);
 	private static final int MAX_PAGE = 10_000;
 	private static final int MAX_SIZE = 200;
 
@@ -47,30 +50,52 @@ public class AccountService {
 		Account account = Account.open(command.externalId(), command.ownerExternalId(), domainKind,
 				command.creditLimitCents(), command.statementClosingDay(), command.statementDueDay());
 
+		int inserted;
 		try {
-			accountMapper.insert(account);
+			inserted = accountMapper.insert(account);
 		} catch (DuplicateKeyException ex) {
+			if (!DuplicateKeyConstraints.isOn(ex, "accounts", "external_id")) {
+				log.error("DuplicateKeyException inesperada ao criar conta", ex);
+				throw ex;
+			}
 			// Leitura corrente: um chamador com snapshot REPEATABLE READ antigo não veria o commit
 			// concorrente numa leitura consistente (research D9).
 			Account existing = accountMapper.findByExternalIdForShare(command.externalId());
 			if (existing == null) {
-				throw new AccountingException(ErrorCode.EXTERNAL_ID_CONFLICT,
-						"Não foi possível confirmar a conta existente para este externalId.");
+				log.error("Duplicata de external_id sem conta visível: {}", command.externalId());
+				throw new IllegalStateException("Conta existente não encontrada após conflito de external_id.", ex);
 			}
 			Balance existingBalance = balanceMapper.findByAccountIdForShare(existing.id());
+			if (existingBalance == null) {
+				log.error("Registro de saldo ausente para conta {}", existing.id());
+				throw new IllegalStateException("Registro de saldo ausente para conta " + existing.id(), ex);
+			}
 			if (!samePayload(existing, existingBalance, command, domainKind)) {
 				throw new AccountingException(ErrorCode.EXTERNAL_ID_CONFLICT,
-						"Já existe conta com este externalId e dados diferentes.");
+						"Já existe conta com este externalId e dados diferentes.", ex);
 			}
 			return toView(existing, existingBalance, false);
 		}
+		if (inserted != 1) {
+			log.error("INSERT de conta afetou {} linhas", inserted);
+			throw new IllegalStateException("Inserção de conta afetou " + inserted + " linhas.");
+		}
 
 		Account saved = accountMapper.findByExternalId(command.externalId());
+		if (saved == null) {
+			log.error("Conta não encontrada após INSERT: {}", command.externalId());
+			throw new IllegalStateException("Conta não encontrada após inserção.");
+		}
 		long creditLimit = domainKind == dev.pedrolucazx.aetherpay.accounting.domain.AccountKind.CREDIT_CARD
 				? command.creditLimitCents()
 				: 0L;
-		balanceMapper.insert(new Balance(saved.id(), 0L, creditLimit, 0L, 0L, 0L));
-		return toView(saved, new Balance(saved.id(), 0L, creditLimit, 0L, 0L, 0L), true);
+		Balance newBalance = new Balance(saved.id(), 0L, creditLimit, 0L, 0L, 0L);
+		int balanceInserted = balanceMapper.insert(newBalance);
+		if (balanceInserted != 1) {
+			log.error("INSERT de saldo afetou {} linhas para conta {}", balanceInserted, saved.id());
+			throw new IllegalStateException("Inserção de saldo afetou " + balanceInserted + " linhas.");
+		}
+		return toView(saved, newBalance, true);
 	}
 
 	@Transactional(readOnly = true)
@@ -88,9 +113,13 @@ public class AccountService {
 
 	@Transactional(readOnly = true)
 	public BalanceView balance(long accountId) {
+		if (accountMapper.findById(accountId) == null) {
+			throw new AccountingException(ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente.");
+		}
 		Balance balance = balanceMapper.findByAccountId(accountId);
 		if (balance == null) {
-			throw new AccountingException(ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente.");
+			log.error("Registro de saldo ausente para conta {}", accountId);
+			throw new IllegalStateException("Registro de saldo ausente para conta " + accountId);
 		}
 		return new BalanceView(balance.accountId(), balance.availableCents(), balance.creditLimitCents(),
 				balance.creditUsedCents(), balance.creditReservedCents());
@@ -107,7 +136,8 @@ public class AccountService {
 		}
 		Balance balance = balanceMapper.findByAccountId(account.id());
 		if (balance == null) {
-			throw new AccountingException(ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente.");
+			log.error("Registro de saldo ausente para conta {}", account.id());
+			throw new IllegalStateException("Registro de saldo ausente para conta " + account.id());
 		}
 		return toView(account, balance, false);
 	}
@@ -153,7 +183,7 @@ public class AccountService {
 
 	private static boolean samePayload(Account existing, Balance balance, CreateAccountCommand command,
 			dev.pedrolucazx.aetherpay.accounting.domain.AccountKind domainKind) {
-		if (existing.kind() != domainKind || balance == null) {
+		if (existing.kind() != domainKind) {
 			return false;
 		}
 		boolean expectedLimit = domainKind == dev.pedrolucazx.aetherpay.accounting.domain.AccountKind.CREDIT_CARD

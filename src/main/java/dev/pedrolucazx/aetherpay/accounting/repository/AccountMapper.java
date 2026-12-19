@@ -11,7 +11,7 @@ import dev.pedrolucazx.aetherpay.accounting.domain.SystemCode;
 @Mapper
 public interface AccountMapper {
 
-	void insert(Account account);
+	int insert(Account account);
 
 	Account findByExternalId(@Param("externalId") String externalId);
 

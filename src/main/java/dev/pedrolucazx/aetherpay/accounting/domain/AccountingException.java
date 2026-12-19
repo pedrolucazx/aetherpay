@@ -10,6 +10,11 @@ public class AccountingException extends RuntimeException {
 		this.code = code;
 	}
 
+	public AccountingException(ErrorCode code, String message, Throwable cause) {
+		super(message, cause);
+		this.code = code;
+	}
+
 	public AccountingException(ErrorCode code) {
 		this(code, code.name());
 	}

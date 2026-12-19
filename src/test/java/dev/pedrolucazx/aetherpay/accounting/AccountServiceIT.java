@@ -430,6 +430,80 @@ class AccountServiceIT extends MySqlIntegrationIT {
 	}
 
 	@Test
+	void corridaDeCriacoesComPayloadsDivergentesTemUmaCriadaERestoConflito() throws Exception {
+		String id = externalId("raceconf");
+		CreateAccountCommand payloadA = new CreateAccountCommand(id, "cli-a",
+				dev.pedrolucazx.aetherpay.accounting.service.AccountKind.CHECKING, null, null, null);
+		CreateAccountCommand payloadB = new CreateAccountCommand(id, "cli-b",
+				dev.pedrolucazx.aetherpay.accounting.service.AccountKind.CHECKING, null, null, null);
+		int threads = 4;
+		ExecutorService pool = Executors.newFixedThreadPool(threads);
+		CountDownLatch ready = new CountDownLatch(threads);
+		CountDownLatch start = new CountDownLatch(1);
+		List<Future<Object>> futures = new ArrayList<>();
+		try {
+			for (int t = 0; t < threads; t++) {
+				final CreateAccountCommand command = t % 2 == 0 ? payloadA : payloadB;
+				futures.add(pool.submit(() -> {
+					ready.countDown();
+					start.await();
+					try {
+						return accountService.create(command);
+					} catch (AccountingException ex) {
+						return ex;
+					}
+				}));
+			}
+			assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+			start.countDown();
+			List<Object> outcomes = new ArrayList<>();
+			for (Future<Object> future : futures) {
+				outcomes.add(future.get(30, TimeUnit.SECONDS));
+			}
+			assertThat(outcomes.stream().filter(AccountView.class::isInstance)
+					.map(AccountView.class::cast)
+					.filter(AccountView::created)
+					.count()).isEqualTo(1);
+			// Threads com o mesmo payload do vencedor viram replay idempotente; o payload divergente conflita.
+			assertThat(outcomes.stream().filter(AccountView.class::isInstance)
+					.map(AccountView.class::cast)
+					.filter(view -> !view.created())
+					.count()).isEqualTo(threads / 2 - 1);
+			assertThat(outcomes.stream().filter(AccountingException.class::isInstance)
+					.map(AccountingException.class::cast)
+					.filter(ex -> ex.code() == ErrorCode.EXTERNAL_ID_CONFLICT)
+					.count()).isEqualTo(threads / 2);
+		} finally {
+			pool.shutdownNow();
+		}
+		assertThat(count("SELECT COUNT(*) FROM accounts WHERE external_id = ?", id)).isEqualTo(1);
+		long accountId = accountMapper.findByExternalId(id).id();
+		assertThat(count("SELECT COUNT(*) FROM balance_records WHERE account_id = ?", accountId)).isEqualTo(1);
+	}
+
+	@Test
+	void validacoesDeEntradaRetornamValidationError() {
+		assertThatThrownBy(() -> accountService.create(null))
+				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+		assertThatThrownBy(() -> accountService.systemAccountId(null))
+				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+		assertThatThrownBy(() -> accountService.get(null))
+				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+		assertThatThrownBy(() -> accountService.get(" "))
+				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+		assertThatThrownBy(() -> accountService.ledger(null, 0, 50))
+				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+		assertThatThrownBy(() -> accountService.ledger(" ", 0, 50))
+				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+	}
+
+	@Test
+	void balanceDeContaInexistenteRetornaAccountNotFound() {
+		assertThatThrownBy(() -> accountService.balance(9_000_000_000L))
+				.satisfies(ex -> assertCode(ex, ErrorCode.ACCOUNT_NOT_FOUND));
+	}
+
+	@Test
 	void getDeContaRecemCriadaRefleteSaldoZeroETipo() {
 		String cardId = externalId("getcard");
 		accountService.create(new CreateAccountCommand(cardId, "cli-9",

@@ -4,17 +4,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountKind;
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountStatus;
@@ -34,6 +40,7 @@ class PostingServiceIT extends MySqlIntegrationIT {
 
 	@Autowired PostingService postingService;
 	@Autowired DataSource dataSource;
+	@Autowired TransactionTemplate transactionTemplate;
 
 	private static String eventId() {
 		return "evt-" + SEQ.incrementAndGet() + "-" + UUID.randomUUID().toString().substring(0, 8);
@@ -376,5 +383,138 @@ class PostingServiceIT extends MySqlIntegrationIT {
 
 		assertThat(available(merchant)).isEqualTo(-1500);
 		assertThat(available(feeRevenue)).isEqualTo(feeBefore + 1500);
+	}
+
+	@Test
+	void replayContinuaIdempotenteAposSaldoInsuficienteOuContaBloqueada() throws Exception {
+		long clearing = systemAccountId(SystemCode.PIX_CLEARING);
+
+		long checking = fundedChecking(1000);
+		String debitEvent = eventId();
+		PostingCommand debit = command(debitEvent, checking, clearing, 1000, OperationType.PURCHASE_CAPTURE);
+		PostingResult original = postingService.post(debit);
+		assertThat(available(checking)).isZero();
+		long clearingAfter = available(clearing);
+
+		// Débito já gravado: repetir agora falharia na barreira de saldo, mas deve resolver como duplicata.
+		PostingResult afterBalanceChange = postingService.post(debit);
+		assertThat(afterBalanceChange.duplicate()).isTrue();
+		assertThat(afterBalanceChange.postingId()).isEqualTo(original.postingId());
+		assertThat(afterBalanceChange.legs()).isEqualTo(original.legs());
+		assertThat(available(checking)).isZero();
+		assertThat(available(clearing)).isEqualTo(clearingAfter);
+		assertThat(ledgerMapper.findByPostingId(original.postingId())).hasSize(2);
+
+		long blocked = newAccount(AccountKind.CHECKING);
+		post(eventId(), clearing, blocked, 500, OperationType.PIX_RECEIPT);
+		String blockedEvent = eventId();
+		PostingCommand blockedDebit = command(blockedEvent, blocked, clearing, 200, OperationType.PURCHASE_CAPTURE);
+		PostingResult blockedOriginal = postingService.post(blockedDebit);
+		long blockedBefore = available(blocked);
+		long clearingBeforeBlockedReplay = available(clearing);
+		try (Connection connection = dataSource.getConnection();
+				PreparedStatement ps = connection.prepareStatement(
+						"UPDATE accounts SET status = 'BLOCKED' WHERE id = ?")) {
+			ps.setLong(1, blocked);
+			assertThat(ps.executeUpdate()).isEqualTo(1);
+		}
+
+		PostingResult afterBlocked = postingService.post(blockedDebit);
+		assertThat(afterBlocked.duplicate()).isTrue();
+		assertThat(afterBlocked.postingId()).isEqualTo(blockedOriginal.postingId());
+		assertThat(available(blocked)).isEqualTo(blockedBefore);
+		assertThat(available(clearing)).isEqualTo(clearingBeforeBlockedReplay);
+		assertThat(ledgerMapper.findByPostingId(blockedOriginal.postingId())).hasSize(2);
+	}
+
+	@Test
+	void subconjuntoDePernasDeLancamentoOriginalDeQuatroPernasEConflito() {
+		long clearing = systemAccountId(SystemCode.PIX_CLEARING);
+		long checking = newAccount(AccountKind.CHECKING);
+		String event = eventId();
+		PostingResult original = postingService.post(new PostingCommand(event, "quatro pernas", 1L, null, List.of(
+				new PostingCommand.Leg("d1", clearing, EntryType.DEBIT, 50, OperationType.PIX_RECEIPT),
+				new PostingCommand.Leg("d2", clearing, EntryType.DEBIT, 30, OperationType.PIX_RECEIPT),
+				new PostingCommand.Leg("c1", checking, EntryType.CREDIT, 50, OperationType.PIX_RECEIPT),
+				new PostingCommand.Leg("c2", checking, EntryType.CREDIT, 30, OperationType.PIX_RECEIPT))));
+		assertThat(ledgerMapper.findByPostingId(original.postingId())).hasSize(4);
+		long checkingBefore = available(checking);
+		long clearingBefore = available(clearing);
+
+		assertThatThrownBy(() -> postingService.post(new PostingCommand(event, "quatro pernas", 1L, null, List.of(
+				new PostingCommand.Leg("d1", clearing, EntryType.DEBIT, 50, OperationType.PIX_RECEIPT),
+				new PostingCommand.Leg("c1", checking, EntryType.CREDIT, 50, OperationType.PIX_RECEIPT)))))
+				.satisfies(ex -> assertCode(ex, ErrorCode.POSTING_KEY_CONFLICT));
+		assertThat(available(checking)).isEqualTo(checkingBefore);
+		assertThat(available(clearing)).isEqualTo(clearingBefore);
+		assertThat(ledgerMapper.findByPostingId(original.postingId())).hasSize(4);
+	}
+
+	@Test
+	void replayDentroDeSnapshotRepeatableReadAntigoVeCommitConcorrente() throws Exception {
+		long checking = newAccount(AccountKind.CHECKING);
+		long clearing = systemAccountId(SystemCode.PIX_CLEARING);
+		long clearingBefore = available(clearing);
+		PostingCommand command = command(eventId(), clearing, checking, 100, OperationType.PIX_RECEIPT);
+		ExecutorService pool = Executors.newSingleThreadExecutor();
+		try {
+			transactionTemplate.executeWithoutResult(status -> {
+				// Fixa o snapshot REPEATABLE READ antes de o lançamento existir.
+				assertThat(ledgerMapper.findPage(checking, 10, 0)).isEmpty();
+				try {
+					Future<PostingResult> winner = pool.submit(() -> postingService.post(command));
+					PostingResult created = winner.get(30, TimeUnit.SECONDS);
+					assertThat(created.duplicate()).isFalse();
+					PostingResult replay = postingService.post(command);
+					assertThat(replay.duplicate()).isTrue();
+					assertThat(replay.postingId()).isEqualTo(created.postingId());
+					assertThat(replay.legs()).isEqualTo(created.legs());
+				} catch (Exception ex) {
+					throw new IllegalStateException(ex);
+				}
+			});
+		} finally {
+			pool.shutdownNow();
+		}
+		assertThat(ledgerMapper.findPage(checking, 10, 0)).hasSize(1);
+		assertThat(available(checking)).isEqualTo(100);
+		assertThat(available(clearing)).isEqualTo(clearingBefore - 100);
+	}
+
+	@Test
+	void lockWaitTimeoutNaoEVistoComoDuplicata() throws Exception {
+		long checking = newAccount(AccountKind.CHECKING);
+		long clearing = systemAccountId(SystemCode.PIX_CLEARING);
+		long clearingBefore = available(clearing);
+		String event = eventId();
+		try (Connection holder = dataSource.getConnection()) {
+			holder.setAutoCommit(false);
+			try (PreparedStatement ps = holder.prepareStatement(
+					"SELECT account_id FROM balance_records WHERE account_id = ? FOR UPDATE")) {
+				ps.setLong(1, checking);
+				try (ResultSet rs = ps.executeQuery()) {
+					assertThat(rs.next()).isTrue();
+				}
+			}
+			assertThatThrownBy(() -> post(event, clearing, checking, 100, OperationType.PIX_RECEIPT))
+					.satisfies(ex -> {
+						Throwable root = ex;
+						while (root.getCause() != null) {
+							root = root.getCause();
+						}
+						assertThat(root).isNotInstanceOf(AccountingException.class);
+						assertThat(root.getMessage()).contains("Lock wait timeout exceeded");
+					});
+			holder.rollback();
+		}
+		assertThat(available(checking)).isZero();
+		assertThat(available(clearing)).isEqualTo(clearingBefore);
+		assertThat(ledgerMapper.findPage(checking, 10, 0)).isEmpty();
+	}
+
+	@Test
+	void postNuloRetornaInvalidPosting() {
+		assertThatThrownBy(() -> postingService.post(null))
+				.satisfies(ex -> assertCode(ex, ErrorCode.INVALID_POSTING));
 	}
 }

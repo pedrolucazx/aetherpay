@@ -38,10 +38,10 @@ public class PostingService {
 | débito deixa `CHECKING` < 0 ou `credit_used + credit_reserved > credit_limit` | `INSUFFICIENT_FUNDS_OR_LIMIT` |
 | crédito maior que `credit_used` no cartão | `CREDIT_EXCEEDS_USED` |
 | conta `BLOCKED`/`SUSPENDED` (regra do Conflicts #6) | `ACCOUNT_NOT_ACTIVE` |
-| `posting_key` existente com conteúdo diferente, parcial, ou colisão no `UNIQUE` | `POSTING_KEY_CONFLICT` |
+| `posting_key` existente com conteúdo diferente, parcial, subconjunto/sobra de pernas do lançamento original, ou colisão no `UNIQUE(posting_key)` | `POSTING_KEY_CONFLICT` (causa original encadeada quando veio do banco) |
 | `addExact` estourou | `AMOUNT_OVERFLOW` |
 
-Falha de lock (`CannotAcquireLockException`, timeout 3 s) **sobe sem tradução**: o chamador decide a retentativa. Qualquer exceção reverte o lançamento inteiro (todas as pernas ou nenhuma).
+Repetição idempotente (`duplicate = true`) também vale quando a regra de saldo/limite/status deixou de permitir o lançamento original: a resolução da duplicata acontece antes de relançar `AccountingException` do `apply`, desde que todas as `posting_key` pedidas existam e o conjunto completo de pernas do `posting_id` original bata em número e conteúdo. Subconjunto de pernas ou conteúdo divergente continua `POSTING_KEY_CONFLICT`. `DuplicateKeyException` de outra constraint (`entry_uuid` etc.) não é traduzida: sobe com a causa original. Anomalias internas (conta existente sem `balance_records`, duplicata sem registro visível, `INSERT`/`UPDATE` com contagem inesperada) são `IllegalStateException` com log `error`/`cause` — não são erro de domínio. Falha de lock (`CannotAcquireLockException`, timeout 3 s) **sobe sem tradução**: o chamador decide a retentativa. Qualquer exceção reverte o lançamento inteiro (todas as pernas ou nenhuma).
 
 ## AccountService
 

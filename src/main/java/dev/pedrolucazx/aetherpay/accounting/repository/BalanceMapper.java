@@ -10,7 +10,7 @@ import dev.pedrolucazx.aetherpay.accounting.domain.Balance;
 @Mapper
 public interface BalanceMapper {
 
-	void insert(Balance balance);
+	int insert(Balance balance);
 
 	/** Trava em tabela única, na ordem da PK; recebe os ids já ordenados e deduplicados (research D4). */
 	List<Balance> lockBalancesForUpdate(@Param("ids") List<Long> ids);

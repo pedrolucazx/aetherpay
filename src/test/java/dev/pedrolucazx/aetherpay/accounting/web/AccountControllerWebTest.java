@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -333,5 +334,49 @@ class AccountControllerWebTest {
 
 		MvcResult result = mockMvc.perform(get("/accounts/desconhecida/ledger")).andReturn();
 		assertProblem(result, 404, "ACCOUNT_NOT_FOUND");
+	}
+
+	@Test
+	void metodoNaoSuportadoRetorna405ProblemDetails() throws Exception {
+		MvcResult result = mockMvc.perform(put("/accounts/acc-1")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{}"))
+				.andReturn();
+
+		assertProblem(result, 405, "VALIDATION_ERROR");
+	}
+
+	@Test
+	void contentTypeNaoSuportadoRetorna415ProblemDetails() throws Exception {
+		MvcResult result = mockMvc.perform(post("/accounts")
+				.contentType(MediaType.TEXT_PLAIN)
+				.content("externalId=acc-1"))
+				.andReturn();
+
+		assertProblem(result, 415, "VALIDATION_ERROR");
+	}
+
+	@Test
+	void todosOsCodigosDeNegocio422RetornamProblemDetailsComCode() throws Exception {
+		List<ErrorCode> codes = List.of(
+				ErrorCode.UNBALANCED_POSTING,
+				ErrorCode.INVALID_POSTING,
+				ErrorCode.INSUFFICIENT_FUNDS_OR_LIMIT,
+				ErrorCode.CREDIT_EXCEEDS_USED,
+				ErrorCode.ACCOUNT_NOT_ACTIVE,
+				ErrorCode.AMOUNT_OVERFLOW);
+		assertThat(codes).hasSize(6);
+		for (ErrorCode code : codes) {
+			doThrow(new AccountingException(code, "erro de domínio")).when(accountService).create(any());
+
+			MvcResult result = mockMvc.perform(post("/accounts")
+					.contentType(MediaType.APPLICATION_JSON)
+					.content("""
+							{"externalId":"acc-1","ownerExternalId":"cli-1","kind":"CHECKING"}
+							"""))
+					.andReturn();
+
+			assertProblem(result, 422, code.name());
+		}
 	}
 }
