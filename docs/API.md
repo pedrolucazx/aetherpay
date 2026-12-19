@@ -14,7 +14,7 @@ Este arquivo guarda as regras transversais que o OpenAPI não expressa.
 | GET | `/health` | `200 {"service":"aetherpay","status":"UP"}` |
 | POST | `/accounts` | `201` (`Location: /accounts/{externalId}`) se nova ou `200` se o mesmo `externalId` já existe com payload igual; `AccountResponse`. `409 EXTERNAL_ID_CONFLICT` para payload divergente; `400 VALIDATION_ERROR` |
 | GET | `/accounts/{id}` | `200` `AccountResponse`; `404 ACCOUNT_NOT_FOUND`. `{id}` é o `external_id` (nunca o `BIGINT` interno); inclui contas `SYSTEM` |
-| GET | `/accounts/{id}/ledger?page=0&size=50` | `200 {"items": [...], "page": 0, "size": 50, "hasNext": false}` em ordem `created_at ASC, id ASC`; `page ≥ 0`, `size` 1–200 (fora disso `400 VALIDATION_ERROR`); `404 ACCOUNT_NOT_FOUND` |
+| GET | `/accounts/{id}/ledger?page=0&size=50` | `200 {"items": [...], "page": 0, "size": 50, "hasNext": false}` em ordem `created_at ASC, id ASC`; `page` 0–10000, `size` 1–200 (fora disso `400 VALIDATION_ERROR`); `404 ACCOUNT_NOT_FOUND` |
 
 `AccountResponse` (`POST`/`GET /accounts/{id}`): `externalId`, `ownerExternalId`, `kind`
 (`CHECKING|CREDIT_CARD|MERCHANT|SYSTEM`), `status`, `availableBalanceCents` (só fora de cartão),

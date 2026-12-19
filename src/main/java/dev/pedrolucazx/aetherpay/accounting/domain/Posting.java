@@ -3,6 +3,7 @@ package dev.pedrolucazx.aetherpay.accounting.domain;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Lançamento balanceado de um mesmo evento: valida as invariantes da spec §4.0 (research D3). */
 public record Posting(
@@ -14,10 +15,14 @@ public record Posting(
 
 	private static final int MAX_POSTING_KEY = 160;
 	private static final int MAX_DESCRIPTION = 255;
+	private static final Pattern KEY_ID = Pattern.compile("[A-Za-z0-9._-]+");
 
 	public Posting {
 		if (eventId == null || eventId.isBlank()) {
 			throw invalid("eventId obrigatório.");
+		}
+		if (!KEY_ID.matcher(eventId).matches()) {
+			throw invalid("eventId deve conter apenas [A-Za-z0-9._-].");
 		}
 		if (description == null || description.isBlank() || description.length() > MAX_DESCRIPTION) {
 			throw invalid("description deve ter 1 a 255 caracteres.");
@@ -35,6 +40,12 @@ public record Posting(
 		for (Leg leg : legs) {
 			if (leg == null || leg.legKey() == null || leg.legKey().isBlank()) {
 				throw invalid("Perna sem legKey.");
+			}
+			if (!KEY_ID.matcher(leg.legKey()).matches()) {
+				throw invalid("legKey deve conter apenas [A-Za-z0-9._-].");
+			}
+			if (leg.side() == null || leg.operation() == null) {
+				throw invalid("Perna sem sentido ou operação.");
 			}
 			if (leg.amountCents() <= 0) {
 				throw invalid("Valor da perna deve ser positivo.");

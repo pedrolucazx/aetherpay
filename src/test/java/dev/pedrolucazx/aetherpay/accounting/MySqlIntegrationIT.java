@@ -37,7 +37,8 @@ abstract class MySqlIntegrationIT {
 			.withPassword("aetherpay")
 			.withCommand("--innodb-lock-wait-timeout=3",
 					"--character-set-server=utf8mb4",
-					"--collation-server=utf8mb4_bin");
+					"--collation-server=utf8mb4_bin",
+					"--default-time-zone=+00:00");
 
 	static {
 		MYSQL.start();

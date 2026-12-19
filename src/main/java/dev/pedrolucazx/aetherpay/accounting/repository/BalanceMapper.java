@@ -17,6 +17,9 @@ public interface BalanceMapper {
 
 	Balance findByAccountId(@Param("accountId") long accountId);
 
+	/** Leitura corrente (FOR SHARE) para o caminho de DuplicateKeyException ver o commit concorrente. */
+	Balance findByAccountIdForShare(@Param("accountId") long accountId);
+
 	/** Atualização otimista por versão; retorna as linhas afetadas (deve ser 1). */
 	int update(Balance balance);
 }

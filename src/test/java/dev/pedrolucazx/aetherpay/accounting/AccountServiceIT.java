@@ -19,6 +19,7 @@ import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import dev.pedrolucazx.aetherpay.accounting.domain.Account;
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountKind;
@@ -44,6 +45,7 @@ class AccountServiceIT extends MySqlIntegrationIT {
 	@Autowired AccountService accountService;
 	@Autowired PostingService postingService;
 	@Autowired DataSource dataSource;
+	@Autowired TransactionTemplate transactionTemplate;
 
 	private static String externalId(String prefix) {
 		return prefix + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
@@ -229,6 +231,32 @@ class AccountServiceIT extends MySqlIntegrationIT {
 	}
 
 	@Test
+	void createIdempotenteDentroDeTransacaoComSnapshotAntigoVeContaCommitadaPorFora() throws Exception {
+		String id = externalId("snap");
+		CreateAccountCommand command = checking(id);
+		ExecutorService pool = Executors.newSingleThreadExecutor();
+		try {
+			transactionTemplate.executeWithoutResult(status -> {
+				// Fixa o snapshot REPEATABLE READ antes de a conta existir.
+				assertThat(accountMapper.findByExternalId(id)).isNull();
+				try {
+					Future<AccountView> winner = pool.submit(() -> accountService.create(command));
+					assertThat(winner.get(30, TimeUnit.SECONDS).created()).isTrue();
+				} catch (Exception ex) {
+					throw new IllegalStateException(ex);
+				}
+				AccountView replay = accountService.create(command);
+				assertThat(replay.created()).isFalse();
+				assertThat(replay.externalId()).isEqualTo(id);
+				assertThat(replay.ownerExternalId()).isEqualTo("cli-1");
+			});
+		} finally {
+			pool.shutdownNow();
+		}
+		assertThat(count("SELECT COUNT(*) FROM accounts WHERE external_id = ?", id)).isEqualTo(1);
+	}
+
+	@Test
 	void systemAccountIdDevolveIdDoSeedPorCodigo() {
 		for (SystemCode code : SystemCode.values()) {
 			dev.pedrolucazx.aetherpay.accounting.service.SystemCode serviceCode =
@@ -390,6 +418,8 @@ class AccountServiceIT extends MySqlIntegrationIT {
 		accountService.create(checking(id));
 
 		assertThatThrownBy(() -> accountService.ledger(id, -1, 50))
+				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+		assertThatThrownBy(() -> accountService.ledger(id, 10_001, 50))
 				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
 		assertThatThrownBy(() -> accountService.ledger(id, 0, 0))
 				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));

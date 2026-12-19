@@ -55,7 +55,7 @@ Campos de saldo que não se aplicam ao tipo vêm `null` (`availableBalanceCents`
 
 ## GET /accounts/{id}/ledger?page=0&size=50
 
-Pernas da conta em ordem `created_at ASC, id ASC`. `page` ≥ 0 (padrão 0), `size` 1–200 (padrão 50); fora disso → `400 VALIDATION_ERROR`.
+Pernas da conta em ordem `created_at ASC, id ASC`. `page` 0–10000 (padrão 0), `size` 1–200 (padrão 50); fora disso → `400 VALIDATION_ERROR`. O teto de `page` limita o custo do `OFFSET` (research D11); a sessão/banco roda em UTC para `createdAt` ISO-8601.
 
 ```json
 {

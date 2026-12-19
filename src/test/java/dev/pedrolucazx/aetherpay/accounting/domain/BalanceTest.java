@@ -90,4 +90,17 @@ class BalanceTest {
 		assertThat(balance(0, 0, 0, 0).apply(AccountKind.MERCHANT, AccountStatus.BLOCKED, EntryType.DEBIT, 100, OperationType.CHARGEBACK_CLAWBACK).balance().availableCents()).isEqualTo(-100);
 		assertThat(balance(0, 0, 0, 0).apply(AccountKind.SYSTEM, AccountStatus.SUSPENDED, EntryType.DEBIT, 100, OperationType.SETTLEMENT_PAYOUT).balance().availableCents()).isEqualTo(-100);
 	}
+
+	@Test
+	void entradasNulasRejeitadasComInvalidPostingSemNullPointer() {
+		for (Runnable call : java.util.List.<Runnable>of(
+				() -> balance(0, 0, 0, 0).apply(null, AccountStatus.ACTIVE, EntryType.DEBIT, 100, OperationType.REFUND),
+				() -> balance(0, 0, 0, 0).apply(AccountKind.MERCHANT, null, EntryType.DEBIT, 100, OperationType.REFUND),
+				() -> balance(0, 0, 0, 0).apply(AccountKind.MERCHANT, AccountStatus.ACTIVE, null, 100, OperationType.REFUND),
+				() -> balance(0, 0, 0, 0).apply(AccountKind.MERCHANT, AccountStatus.ACTIVE, EntryType.DEBIT, 100, null))) {
+			assertThatThrownBy(call::run)
+					.isInstanceOfSatisfying(AccountingException.class,
+							e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_POSTING));
+		}
+	}
 }

@@ -37,6 +37,13 @@
 		WHERE account_id = #{accountId}
 	</select>
 
+	<select id="findByAccountIdForShare" resultMap="balanceMap">
+		SELECT account_id, available_balance, credit_limit, credit_used, credit_reserved, version
+		FROM balance_records
+		WHERE account_id = #{accountId}
+		FOR SHARE
+	</select>
+
 	<update id="update" parameterType="dev.pedrolucazx.aetherpay.accounting.domain.Balance">
 		UPDATE balance_records
 		SET available_balance = #{availableCents},

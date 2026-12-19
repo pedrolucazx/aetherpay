@@ -12,7 +12,8 @@ CREATE TABLE accounts (
     CONSTRAINT ck_account_card_days CHECK (kind = 'CREDIT_CARD' OR (statement_closing_day IS NULL AND statement_due_day IS NULL)),
     CONSTRAINT ck_account_card_range CHECK (statement_closing_day IS NULL OR statement_closing_day BETWEEN 1 AND 28),
     CONSTRAINT ck_account_due_range CHECK (statement_due_day IS NULL OR statement_due_day BETWEEN 1 AND 28),
-    CONSTRAINT ck_account_system CHECK ((kind = 'SYSTEM') = (system_code IS NOT NULL))
+    CONSTRAINT ck_account_system CHECK ((kind = 'SYSTEM') = (system_code IS NOT NULL)),
+    CONSTRAINT ck_account_owner CHECK ((kind = 'SYSTEM') = (owner_external_id IS NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 CREATE TABLE balance_records (
@@ -29,8 +30,8 @@ CREATE TABLE balance_records (
 
 CREATE TABLE ledger_entries (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    entry_uuid CHAR(36) NOT NULL UNIQUE,
-    posting_id CHAR(36) NOT NULL,
+    entry_uuid VARCHAR(64) NOT NULL UNIQUE,
+    posting_id VARCHAR(64) NOT NULL,
     posting_key VARCHAR(160) NOT NULL UNIQUE,
     transaction_id BIGINT NULL,
     pix_receipt_id BIGINT NULL,

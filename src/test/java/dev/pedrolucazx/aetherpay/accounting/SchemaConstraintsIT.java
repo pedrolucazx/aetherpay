@@ -1,0 +1,178 @@
+package dev.pedrolucazx.aetherpay.accounting;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.UUID;
+
+import javax.sql.DataSource;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import dev.pedrolucazx.aetherpay.accounting.domain.AccountKind;
+import dev.pedrolucazx.aetherpay.accounting.domain.Balance;
+import dev.pedrolucazx.aetherpay.accounting.domain.LedgerEntry;
+
+/**
+ * Garante o contrato de schema/configuração do MySQL: sessão UTC, collation bin, tipos da spec
+ * e todos os CHECKs [Δ] de {@code accounts}/{@code balance_records} (research D6/D11).
+ */
+class SchemaConstraintsIT extends MySqlIntegrationIT {
+
+	@Autowired DataSource dataSource;
+
+	@Test
+	void sessaoEmUtcECollationBinAlinhadasAoCompose() throws Exception {
+		try (Connection connection = dataSource.getConnection();
+				Statement statement = connection.createStatement();
+				ResultSet rs = statement.executeQuery(
+						"SELECT @@session.time_zone, @@collation_server")) {
+			assertThat(rs.next()).isTrue();
+			assertThat(rs.getString(1)).isEqualTo("+00:00");
+			assertThat(rs.getString(2)).isEqualTo("utf8mb4_bin");
+		}
+	}
+
+	@Test
+	void createdAtLidoSemDeslocamentoEmUtc() throws Exception {
+		long accountId = newAccount(AccountKind.CHECKING);
+		try (Connection connection = dataSource.getConnection();
+				PreparedStatement ps = connection.prepareStatement(
+						"INSERT INTO ledger_entries (entry_uuid, posting_id, posting_key, transaction_id, "
+								+ "account_id, entry_type, operation_type, amount_cents, balance_after_cents, "
+								+ "description, created_at) "
+								+ "VALUES (?, ?, ?, 1, ?, 'DEBIT', 'PURCHASE_CAPTURE', 100, 100, 'utc', "
+								+ "TIMESTAMP '2026-01-01 00:00:01')")) {
+			ps.setString(1, UUID.randomUUID().toString());
+			ps.setString(2, UUID.randomUUID().toString());
+			ps.setString(3, "evt-utc:" + UUID.randomUUID());
+			ps.setLong(4, accountId);
+			ps.executeUpdate();
+		}
+
+		LedgerEntry entry = ledgerMapper.findPage(accountId, 10, 0).get(0);
+		assertThat(entry.createdAt()).isEqualTo(LocalDateTime.of(2026, 1, 1, 0, 0, 1));
+		assertThat(entry.createdAt().toInstant(ZoneOffset.UTC))
+				.isEqualTo(Instant.parse("2026-01-01T00:00:01Z"));
+	}
+
+	@Test
+	void colunasDoLedgerSeguemVarcharDaSpec() throws Exception {
+		try (Connection connection = dataSource.getConnection();
+				PreparedStatement ps = connection.prepareStatement(
+						"SELECT COLUMN_NAME, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH "
+								+ "FROM information_schema.COLUMNS "
+								+ "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'ledger_entries' "
+								+ "AND COLUMN_NAME IN ('entry_uuid', 'posting_id', 'posting_key') "
+								+ "ORDER BY COLUMN_NAME")) {
+			try (ResultSet rs = ps.executeQuery()) {
+				assertThat(rs.next()).isTrue();
+				assertThat(rs.getString(1)).isEqualTo("entry_uuid");
+				assertThat(rs.getString(2)).isEqualTo("varchar");
+				assertThat(rs.getLong(3)).isEqualTo(64L);
+				assertThat(rs.next()).isTrue();
+				assertThat(rs.getString(1)).isEqualTo("posting_id");
+				assertThat(rs.getString(2)).isEqualTo("varchar");
+				assertThat(rs.getLong(3)).isEqualTo(64L);
+				assertThat(rs.next()).isTrue();
+				assertThat(rs.getString(1)).isEqualTo("posting_key");
+				assertThat(rs.getString(2)).isEqualTo("varchar");
+				assertThat(rs.getLong(3)).isEqualTo(160L);
+				assertThat(rs.next()).isFalse();
+			}
+		}
+	}
+
+	@Test
+	void checksDeAccountsRejeitamLinhasInvalidas() throws Exception {
+		try (Connection connection = dataSource.getConnection()) {
+			assertRejected(connection,
+					"INSERT INTO accounts (external_id, owner_external_id, kind, status, statement_closing_day) "
+							+ "VALUES ('raw-" + UUID.randomUUID() + "', 'o', 'CHECKING', 'ACTIVE', 10)",
+					"ck_account_card_days");
+			assertRejected(connection,
+					"INSERT INTO accounts (external_id, owner_external_id, kind, status, statement_closing_day, "
+							+ "statement_due_day) VALUES ('raw-" + UUID.randomUUID()
+							+ "', 'o', 'CREDIT_CARD', 'ACTIVE', 29, 10)",
+					"ck_account_card_range");
+			assertRejected(connection,
+					"INSERT INTO accounts (external_id, owner_external_id, kind, status, statement_closing_day, "
+							+ "statement_due_day) VALUES ('raw-" + UUID.randomUUID()
+							+ "', 'o', 'CREDIT_CARD', 'ACTIVE', 10, 29)",
+					"ck_account_due_range");
+			assertRejected(connection,
+					"INSERT INTO accounts (external_id, owner_external_id, kind, status) "
+							+ "VALUES ('raw-" + UUID.randomUUID() + "', NULL, 'SYSTEM', 'ACTIVE')",
+					"ck_account_system");
+			assertRejected(connection,
+					"INSERT INTO accounts (external_id, owner_external_id, kind, status) "
+							+ "VALUES ('raw-" + UUID.randomUUID() + "', NULL, 'CHECKING', 'ACTIVE')",
+					"ck_account_owner");
+		}
+	}
+
+	@Test
+	void checkDeBalanceRejeitaCreditosInvalidosEAceitaLimiteExato() throws Exception {
+		try (Connection connection = dataSource.getConnection()) {
+			long accountId = insertRawAccount(connection);
+			assertRejected(connection,
+					"INSERT INTO balance_records (account_id, credit_limit, credit_used, credit_reserved) "
+							+ "VALUES (" + accountId + ", 0, -1, 0)",
+					"ck_balance_credit");
+			assertRejected(connection,
+					"INSERT INTO balance_records (account_id, credit_limit, credit_used, credit_reserved) "
+							+ "VALUES (" + accountId + ", 0, 0, -1)",
+					"ck_balance_credit");
+			assertRejected(connection,
+					"INSERT INTO balance_records (account_id, credit_limit, credit_used, credit_reserved) "
+							+ "VALUES (" + accountId + ", -1, 0, 0)",
+					"ck_balance_credit");
+			assertRejected(connection,
+					"INSERT INTO balance_records (account_id, credit_limit, credit_used, credit_reserved) "
+							+ "VALUES (" + accountId + ", 100, 60, 50)",
+					"ck_balance_credit");
+
+			long validAccountId = insertRawAccount(connection);
+			try (Statement statement = connection.createStatement()) {
+				statement.executeUpdate(
+						"INSERT INTO balance_records (account_id, credit_limit, credit_used, credit_reserved) "
+								+ "VALUES (" + validAccountId + ", 100, 60, 40)");
+			}
+			Balance balance = balanceMapper.findByAccountId(validAccountId);
+			assertThat(balance.creditUsedCents()).isEqualTo(60L);
+			assertThat(balance.creditReservedCents()).isEqualTo(40L);
+		}
+	}
+
+	private static long insertRawAccount(Connection connection) throws SQLException {
+		try (PreparedStatement ps = connection.prepareStatement(
+				"INSERT INTO accounts (external_id, owner_external_id, kind, status) "
+						+ "VALUES (?, 'o', 'CHECKING', 'ACTIVE')",
+				Statement.RETURN_GENERATED_KEYS)) {
+			ps.setString(1, "raw-" + UUID.randomUUID());
+			ps.executeUpdate();
+			try (ResultSet keys = ps.getGeneratedKeys()) {
+				assertThat(keys.next()).isTrue();
+				return keys.getLong(1);
+			}
+		}
+	}
+
+	private static void assertRejected(Connection connection, String sql, String constraintName) {
+		assertThatThrownBy(() -> {
+			try (Statement statement = connection.createStatement()) {
+				statement.executeUpdate(sql);
+			}
+		}).isInstanceOf(SQLException.class)
+				.hasMessageContaining(constraintName);
+	}
+}

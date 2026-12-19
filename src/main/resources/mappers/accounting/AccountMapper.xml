@@ -37,6 +37,14 @@
 		WHERE external_id = #{externalId}
 	</select>
 
+	<select id="findByExternalIdForShare" resultMap="accountMap">
+		SELECT id, external_id, owner_external_id, kind, system_code, status,
+			statement_closing_day, statement_due_day
+		FROM accounts
+		WHERE external_id = #{externalId}
+		FOR SHARE
+	</select>
+
 	<select id="findById" resultMap="accountMap">
 		SELECT id, external_id, owner_external_id, kind, system_code, status,
 			statement_closing_day, statement_due_day

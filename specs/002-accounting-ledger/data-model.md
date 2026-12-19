@@ -22,7 +22,8 @@ Validações (domínio, em `Account.open(...)`): tipo ≠ `SYSTEM`; `CREDIT_CARD
 **[Δ] CHECKs adicionais** (defesa em profundidade; só leem a própria linha):
 `ck_account_card_days CHECK (kind = 'CREDIT_CARD' OR (statement_closing_day IS NULL AND statement_due_day IS NULL))`,
 `ck_account_card_range CHECK (statement_closing_day IS NULL OR statement_closing_day BETWEEN 1 AND 28)` (idem `due_day`),
-`ck_account_system CHECK ((kind = 'SYSTEM') = (system_code IS NOT NULL))`.
+`ck_account_system CHECK ((kind = 'SYSTEM') = (system_code IS NOT NULL))`,
+`ck_account_owner CHECK ((kind = 'SYSTEM') = (owner_external_id IS NULL))`.
 
 ### BalanceRecord (`balance_records`)
 
@@ -34,7 +35,7 @@ Consistência: `available_balance` (ou `credit_used`) = Σ pernas da conta, veri
 
 ### LedgerEntry (`ledger_entries`) — append-only
 
-Colunas da spec §3: `id`, `entry_uuid` UNIQUE, `posting_id`, `posting_key` UNIQUE, `transaction_id` NULL, `pix_receipt_id` NULL, `account_id`, `entry_type`, `operation_type` (9 valores da spec), `amount_cents`, `balance_after_cents`, `description` (≤ 255), `created_at`.
+Colunas da spec §3: `id`, `entry_uuid` VARCHAR(64) UNIQUE, `posting_id` VARCHAR(64), `posting_key` UNIQUE, `transaction_id` NULL, `pix_receipt_id` NULL, `account_id`, `entry_type`, `operation_type` (9 valores da spec), `amount_cents`, `balance_after_cents`, `description` (≤ 255), `created_at` (TIMESTAMP; sessão/banco em UTC).
 
 **[Δ] FR-019**: removidos `fk_ledger_tx` e `fk_ledger_receipt` (as tabelas `transactions`/`pix_receipts` são do módulo `payment`, regra 14). Mantidos `fk_ledger_account` e `ck_ledger_ref CHECK ((transaction_id IS NULL) <> (pix_receipt_id IS NULL))`. A FK é promovida na migration da feature que criar essas tabelas.
 
@@ -46,7 +47,7 @@ Sem `updated_at`: a linha nunca muda.
 
 ### Posting (conceito, sem tabela)
 
-Conjunto de pernas com o mesmo `posting_id` (UUID gerado no 1º gravar). Invariantes: ≥ 2 pernas, Σ `DEBIT` = Σ `CREDIT`, `legKey` único, origem exatamente uma. `posting_key = eventId + ':' + legKey` (≤ 160).
+Conjunto de pernas com o mesmo `posting_id` (UUID gerado no 1º gravar). Invariantes: ≥ 2 pernas, Σ `DEBIT` = Σ `CREDIT`, `legKey` único, origem exatamente uma, `eventId`/`legKey` em `[A-Za-z0-9._-]+` (sem `:`/espaços), sentido/operação não nulos. `posting_key = eventId + ':' + legKey` (≤ 160).
 
 ### Plano de contas (seed)
 
@@ -62,7 +63,7 @@ Conjunto de pernas com o mesmo `posting_id` (UUID gerado no 1º gravar). Invaria
 
 | Arquivo | Conteúdo |
 |---|---|
-| `V1__accounting_schema.sql` | `accounts`, `balance_records`, `ledger_entries` + CHECKs [Δ] |
+| `V1__accounting_schema.sql` | `accounts`, `balance_records`, `ledger_entries` + CHECKs [Δ] (inclui `ck_account_owner` e `VARCHAR(64)` conforme spec) |
 | `V2__ledger_append_only_triggers.sql` | `ledger_entries_no_update` e `ledger_entries_no_delete`, cada um `FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ledger_entries é append-only'` (instrução única) |
 | `V3__seed_system_accounts.sql` | 5 × `INSERT accounts` + 5 × `INSERT balance_records` (todos os saldos 0) |
 

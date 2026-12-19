@@ -21,6 +21,10 @@ public record Balance(
 			OperationType.REFUND);
 
 	public Applied apply(AccountKind kind, AccountStatus status, EntryType side, long amountCents, OperationType operation) {
+		if (kind == null || status == null || side == null || operation == null) {
+			throw new AccountingException(ErrorCode.INVALID_POSTING,
+					"Tipo, status, sentido e operação são obrigatórios.");
+		}
 		if (amountCents <= 0) {
 			throw new AccountingException(ErrorCode.INVALID_POSTING, "Valor da perna deve ser positivo.");
 		}

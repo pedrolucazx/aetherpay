@@ -49,6 +49,42 @@ class PostingTest {
 	}
 
 	@Test
+	void legKeyComDoisPontosRejeitada() {
+		assertThatThrownBy(() -> posting(List.of(
+				leg("a:b", 1, EntryType.DEBIT, 100, OperationType.PURCHASE_CAPTURE),
+				leg("c", 2, EntryType.CREDIT, 100, OperationType.PURCHASE_CAPTURE))))
+				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_POSTING));
+	}
+
+	@Test
+	void eventIdOuLegKeyComEspacoOuDoisPontosRejeitados() {
+		assertThatThrownBy(() -> new Posting("evt:1", "x", 1L, null, List.of(
+				leg("d", 1, EntryType.DEBIT, 100, OperationType.PURCHASE_CAPTURE),
+				leg("c", 2, EntryType.CREDIT, 100, OperationType.PURCHASE_CAPTURE))))
+				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_POSTING));
+		assertThatThrownBy(() -> new Posting("evt 1", "x", 1L, null, List.of(
+				leg("d", 1, EntryType.DEBIT, 100, OperationType.PURCHASE_CAPTURE),
+				leg("c", 2, EntryType.CREDIT, 100, OperationType.PURCHASE_CAPTURE))))
+				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_POSTING));
+		assertThatThrownBy(() -> posting(List.of(
+				leg("d ", 1, EntryType.DEBIT, 100, OperationType.PURCHASE_CAPTURE),
+				leg("c", 2, EntryType.CREDIT, 100, OperationType.PURCHASE_CAPTURE))))
+				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_POSTING));
+	}
+
+	@Test
+	void sentidoOuOperacaoNulosRejeitadosComInvalidPosting() {
+		assertThatThrownBy(() -> posting(List.of(
+				leg("d", 1, null, 100, OperationType.PURCHASE_CAPTURE),
+				leg("c", 2, EntryType.CREDIT, 100, OperationType.PURCHASE_CAPTURE))))
+				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_POSTING));
+		assertThatThrownBy(() -> posting(List.of(
+				leg("d", 1, EntryType.DEBIT, 100, OperationType.PURCHASE_CAPTURE),
+				leg("c", 2, EntryType.CREDIT, 100, null))))
+				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_POSTING));
+	}
+
+	@Test
 	void origemAusenteOuDuplaRejeitada() {
 		assertThatThrownBy(() -> new Posting("evt-1", "x", null, null, List.of(
 				leg("d", 1, EntryType.DEBIT, 100, OperationType.PURCHASE_CAPTURE),

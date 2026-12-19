@@ -299,6 +299,12 @@ class AccountControllerWebTest {
 				.andReturn();
 		assertProblem(pageNegativa, 400, "VALIDATION_ERROR");
 
+		doThrow(new AccountingException(ErrorCode.VALIDATION_ERROR, "page deve estar entre 0 e 10000."))
+				.when(accountService).ledger("acc-1", 10_001, 50);
+		MvcResult pageExcessiva = mockMvc.perform(get("/accounts/acc-1/ledger").param("page", "10001"))
+				.andReturn();
+		assertProblem(pageExcessiva, 400, "VALIDATION_ERROR");
+
 		doThrow(new AccountingException(ErrorCode.VALIDATION_ERROR, "size deve estar entre 1 e 200."))
 				.when(accountService).ledger("acc-1", 0, 0);
 		MvcResult sizeZero = mockMvc.perform(get("/accounts/acc-1/ledger").param("size", "0"))

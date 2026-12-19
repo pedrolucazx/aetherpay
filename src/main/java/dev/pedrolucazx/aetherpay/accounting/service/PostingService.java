@@ -141,7 +141,8 @@ public class PostingService {
 				&& requested.amountCents() == original.amountCents()
 				&& requested.operationType() == original.operationType()
 				&& java.util.Objects.equals(requested.transactionId(), original.transactionId())
-				&& java.util.Objects.equals(requested.pixReceiptId(), original.pixReceiptId());
+				&& java.util.Objects.equals(requested.pixReceiptId(), original.pixReceiptId())
+				&& java.util.Objects.equals(requested.description(), original.description());
 	}
 
 	private static AccountingException conflict() {

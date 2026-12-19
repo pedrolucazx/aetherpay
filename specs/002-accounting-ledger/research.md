@@ -27,7 +27,7 @@ Decisão · Racional · Alternativas. Sem `NEEDS CLARIFICATION`; itens que depen
 
 - `balance_after_cents` por perna = `available_balance` pós-perna (ou `credit_used` no cartão). Várias pernas na mesma conta são aplicadas **na ordem das pernas**, cada uma vendo o saldo da anterior; as invariantes valem a cada perna (uma perna intermediária que viola aborta, mesmo que a soma final fosse válida: determinístico e simples).
 - Status: Conflicts #6.
-- `Posting`: ≥ 2 pernas, cada `amountCents > 0`, `legKey` único no lançamento, Σ `DEBIT` = Σ `CREDIT` (com `addExact`), origem exatamente uma de `transactionId`/`pixReceiptId`, `eventId` e `description` não vazios.
+- `Posting`: ≥ 2 pernas, cada `amountCents > 0`, `legKey` único no lançamento, `eventId`/`legKey` no padrão `[A-Za-z0-9._-]+` (sem `:`/espaços, garante separação unívoca e evita PAD SPACE de `posting_key = eventId + ":" + legKey`), sentido e operação não nulos (`INVALID_POSTING`, nunca `NullPointerException`), Σ `DEBIT` = Σ `CREDIT` (com `addExact`), origem exatamente uma de `transactionId`/`pixReceiptId`, `description` não vazia.
 - **Alternativa rejeitada**: validar saldo só no `CHECK` do banco. `CHECKING >= 0` depende de `kind` (precisaria de join), então a barreira de saldo é do domínio; o banco tem os `CHECK`s que não dependem de outra tabela (data-model).
 
 ## D4 — Lock ordenado, em tabela única
@@ -47,7 +47,7 @@ Ordem dentro do `@Transactional` (REQUIRED) de `PostingService.post`:
 4. Aplicar as pernas em memória (`Balance.apply`).
 5. `INSERT` multi-linha das pernas.
 6. `DuplicateKeyException` (o MySQL reverte só a instrução, não a transação): `SELECT ... WHERE posting_key IN (...) FOR UPDATE`, agora sobre chaves que existem (lock de registro):
-   - **todas** existem com o mesmo `posting_id`, mesmo número de pernas e mesmo conteúdo (conta, sentido, valor, operação, origem) → `PostingResult(duplicate = true)` com o original, **zero efeito** nos saldos;
+   - **todas** existem com o mesmo `posting_id`, mesmo número de pernas e mesmo conteúdo (conta, sentido, valor, operação, origem, descrição) → `PostingResult(duplicate = true)` com o original, **zero efeito** nos saldos;
    - qualquer outra combinação → `POSTING_KEY_CONFLICT` (FR-011).
 7. Só se o insert passou: `UPDATE` dos saldos.
 
@@ -59,7 +59,7 @@ Ordem dentro do `@Transactional` (REQUIRED) de `PostingService.post`:
 ## D6 — Append-only no banco (FR-013) e seus tetos
 
 - **Decisão**: `V2` cria `ledger_entries_no_update` (`BEFORE UPDATE`) e `ledger_entries_no_delete` (`BEFORE DELETE`), cada um **uma instrução** `SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = ...`. Sem `BEGIN ... END`, logo sem `DELIMITER` no Flyway.
-- **Riscos verificáveis**: (a) criar trigger com binlog ligado exige `SUPER` ou `log_bin_trust_function_creators=1` (ERRO 1419) para usuário não-root; a imagem `mysql:8.0` do Testcontainers conecta com o usuário de teste e o `compose.yaml` com `MYSQL_USER`. Primeiro RED do `LedgerAppendOnlyIT` prova; se falhar, acrescentar `--log-bin-trust-function-creators=1` ao container do IT e ao `compose.yaml` (config de infra, não dependência). (b) Flyway com `flyway-mysql` aceita a instrução única.
+- **Riscos verificáveis**: (a) criar trigger com binlog ligado exige `SUPER` ou `log_bin_trust_function_creators=1` (ERRO 1419) para usuário não-root; a imagem `mysql:8.0` do Testcontainers conecta com o usuário de teste e o `compose.yaml` com `MYSQL_USER`. Primeiro RED do `LedgerAppendOnlyIT` prova; se falhar, acrescentar `--log-bin-trust-function-creators=1` ao container do IT e ao `compose.yaml` (config de infra, não dependência). (b) Flyway com `flyway-mysql` aceita a instrução única. (c) O `compose.yaml` e `MySqlIntegrationIT` também fixam `--default-time-zone=+00:00` (o `createdAt` é lido como UTC) e `--collation-server=utf8mb4_bin`; `SchemaConstraintsIT` confere sessão UTC, collation e tipos `VARCHAR(64)` de `ledger_entries`.
 - **Tetos conhecidos (documentar no ADR 034)**: `TRUNCATE` e `DROP TABLE` não disparam trigger; quem tem `DROP/ALTER` ou `TRIGGER` pode removê-lo. Mitigação fora desta feature: usuário da aplicação sem `UPDATE/DELETE/TRUNCATE` em `ledger_entries` (privilégio). O `GRANT` fica de fora porque o Compose usa um único usuário; registrar como pendência de hardening, não fingir cobertura.
 - **Efeito em teste**: ver plan (Armadilhas). `INSERT` continua livre.
 
@@ -79,7 +79,7 @@ Ordem dentro do `@Transactional` (REQUIRED) de `PostingService.post`:
 ## D9 — `POST /accounts` idempotente por `external_id` (ADR 032)
 
 - **Decisão**: dentro de `@Transactional`: `INSERT accounts` + `INSERT balance_records`; `DuplicateKeyException` em `external_id` → ler a conta existente e comparar `(kind, ownerExternalId, creditLimitCents, closingDay, dueDay)`: igual → devolve a existente (`200`); diferente → `EXTERNAL_ID_CONFLICT` (`409`). Criação nova → `201`.
-- **Racional**: cumpre a regra 7 até o filtro da Onda 2 (ADR 009) sem tabela nova. A corrida de dois `POST` iguais: um insere, o outro cai no `UNIQUE` e relê; o commit do primeiro já é visível porque o `DuplicateKeyException` só retorna após o lock de índice ser liberado, e a releitura roda como leitura consistente em nova query da transação. **Cuidado a validar no IT**: se o snapshot REPEATABLE READ esconder a linha, reler com `FOR SHARE`.
+- **Racional**: cumpre a regra 7 até o filtro da Onda 2 (ADR 009) sem tabela nova. A corrida de dois `POST` iguais: um insere, o outro cai no `UNIQUE` e relê; o commit do primeiro já é visível porque o `DuplicateKeyException` só retorna após o lock de índice ser liberado. **Decisão validada no IT**: a releitura no `DuplicateKeyException` usa `FOR SHARE` (`findByExternalIdForShare`/`findByAccountIdForShare`), leitura corrente que enxerga o commit mesmo se o chamador já tiver snapshot REPEATABLE READ antigo na transação externa; sem isso, um `create` idempotente dentro de transação com leitura prévia devolveria `409` em vez da conta existente.
 - **Alternativas**: exigir header `Idempotency-Key` já (duplicaria o filtro da Onda 2 e "nome do header a definir"); `SELECT` antes do `INSERT` (TOCTOU).
 
 ## D10 — Problem Details (ADR 033)
@@ -106,7 +106,7 @@ Ordem dentro do `@Transactional` (REQUIRED) de `PostingService.post`:
 - **Decisão**: `ORDER BY created_at ASC, id ASC LIMIT size+1 OFFSET page*size` sobre `idx_ledger_account_created (account_id, created_at)`. Resposta `{items, page, size, hasNext}`.
 - **Racional**: o ledger por conta só cresce no fim e as pernas da mesma conta são serializadas pelo lock de saldo (id crescente = ordem da cadeia de `balance_after`), então o offset é estável para ordem ascendente. Sem `COUNT(*)` (caro e desnecessário).
 - **Teto**: offset profundo custa O(offset); keyset (`id > ?`) é o upgrade se um extrato passar de dezenas de milhares de linhas. Mantido simples (ponytail).
-- `size` máximo 200; `page`/`size` inválidos → `VALIDATION_ERROR`.
+- `page` 0–10000 e `size` 1–200; fora disso → `VALIDATION_ERROR`. O teto de `page` limita o `OFFSET` máximo (2.000.000 linhas em `size=200`) em endpoint ainda sem autenticação.
 
 ## D12 — Testes (mapa spec → teste)
 
@@ -117,7 +117,8 @@ Ordem dentro do `@Transactional` (REQUIRED) de `PostingService.post`:
 | `PostingServiceIT` | Testcontainers | US1 cen. 1–2; atomicidade; `balance_after` por perna; duplicata; conflito; invariante Σ e saldo = Σ pernas (SC-001) |
 | `PostingConcurrencyIT` | N threads, `CountDownLatch` | SC-002 (mesmo posting N vezes), SC-004 (contas em ordens opostas, 0 deadlock, 0 update perdido) |
 | `LedgerAppendOnlyIT` | Testcontainers | FR-013: `UPDATE`/`DELETE` por SQL cru falham com `SQLSTATE 45000`; `INSERT` ok |
-| `AccountServiceIT` / `SystemSeedIT` | Testcontainers | US2 cen. 1–3; idempotência/409 de `POST /accounts`; extrato e `balance_after` = saldo (US3 cen. 1–2) |
+| `AccountServiceIT` / `SystemSeedIT` | Testcontainers | US2 cen. 1–3; idempotência/409 de `POST /accounts` (inclui snapshot REPEATABLE READ antigo); extrato e `balance_after` = saldo (US3 cen. 1–2) |
+| `SchemaConstraintsIT` | Testcontainers | sessão UTC/collation `utf8mb4_bin`, `createdAt` sem deslocamento, `VARCHAR(64)` da spec, CHECKs `accounts`/`balance_records` |
 | `ArchitectureRulesTest` (existente) | ArchUnit | FR-020: A1–A6 passam com as classes novas; sem regra nova |
 | paridade de enums | unitário | espelhos em `service/` = enums de `domain/` (Conflicts #1) |
 

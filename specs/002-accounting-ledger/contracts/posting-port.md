@@ -15,12 +15,12 @@ public class PostingService {
 
 | Campo | Regra |
 |---|---|
-| `String eventId` | identidade da idempotência; `posting_key = eventId + ":" + legKey` (≤ 160 no total) |
+| `String eventId` | identidade da idempotência; `[A-Za-z0-9._-]+` (sem `:`/espaços); `posting_key = eventId + ":" + legKey` (≤ 160 no total) |
 | `String description` | 1–255, copiada nas pernas |
 | `Long transactionId` / `Long pixReceiptId` | **exatamente um** não nulo (FR-019) |
 | `List<Leg> legs` | ≥ 2 |
 
-`Leg`: `String legKey` (único no comando), `long accountId` (`BIGINT` interno), `EntryType side` (`DEBIT`/`CREDIT`), `long amountCents` (> 0), `OperationType operation`.
+`Leg`: `String legKey` (único no comando, `[A-Za-z0-9._-]+`), `long accountId` (`BIGINT` interno), `EntryType side` (`DEBIT`/`CREDIT`, não nulo), `long amountCents` (> 0), `OperationType operation` (não nulo).
 
 `EntryType`, `OperationType`, `AccountKind`, `SystemCode` são enums **espelho** em `service/`, com as mesmas constantes dos de `domain/` (teste de paridade).
 

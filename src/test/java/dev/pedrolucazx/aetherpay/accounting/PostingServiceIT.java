@@ -261,6 +261,21 @@ class PostingServiceIT extends MySqlIntegrationIT {
 				new PostingCommand.Leg("y", checking4, EntryType.CREDIT, 50, OperationType.PIX_RECEIPT)))))
 				.satisfies(ex -> assertCode(ex, ErrorCode.POSTING_KEY_CONFLICT));
 		assertThat(available(checking4)).isEqualTo(checking4Before);
+
+		// (5) mesmas chaves, contas, valores, operação e origem, mas description diferente
+		long checking5 = newAccount(AccountKind.CHECKING);
+		String event5 = eventId();
+		postingService.post(new PostingCommand(event5, "descrição original", 1L, null, List.of(
+				new PostingCommand.Leg("d", clearing, EntryType.DEBIT, 80, OperationType.PIX_RECEIPT),
+				new PostingCommand.Leg("c", checking5, EntryType.CREDIT, 80, OperationType.PIX_RECEIPT))));
+		long checking5Before = available(checking5);
+		long clearing5Before = available(clearing);
+		assertThatThrownBy(() -> postingService.post(new PostingCommand(event5, "outra descrição", 1L, null, List.of(
+				new PostingCommand.Leg("d", clearing, EntryType.DEBIT, 80, OperationType.PIX_RECEIPT),
+				new PostingCommand.Leg("c", checking5, EntryType.CREDIT, 80, OperationType.PIX_RECEIPT)))))
+				.satisfies(ex -> assertCode(ex, ErrorCode.POSTING_KEY_CONFLICT));
+		assertThat(available(checking5)).isEqualTo(checking5Before);
+		assertThat(available(clearing)).isEqualTo(clearing5Before);
 	}
 
 	@Test

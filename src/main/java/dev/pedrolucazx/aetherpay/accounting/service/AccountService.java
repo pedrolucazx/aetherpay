@@ -23,6 +23,9 @@ import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
 @Service
 public class AccountService {
 
+	private static final int MAX_PAGE = 10_000;
+	private static final int MAX_SIZE = 200;
+
 	private final AccountMapper accountMapper;
 	private final BalanceMapper balanceMapper;
 	private final LedgerMapper ledgerMapper;
@@ -47,12 +50,14 @@ public class AccountService {
 		try {
 			accountMapper.insert(account);
 		} catch (DuplicateKeyException ex) {
-			Account existing = accountMapper.findByExternalId(command.externalId());
+			// Leitura corrente: um chamador com snapshot REPEATABLE READ antigo não veria o commit
+			// concorrente numa leitura consistente (research D9).
+			Account existing = accountMapper.findByExternalIdForShare(command.externalId());
 			if (existing == null) {
 				throw new AccountingException(ErrorCode.EXTERNAL_ID_CONFLICT,
 						"Não foi possível confirmar a conta existente para este externalId.");
 			}
-			Balance existingBalance = balanceMapper.findByAccountId(existing.id());
+			Balance existingBalance = balanceMapper.findByAccountIdForShare(existing.id());
 			if (!samePayload(existing, existingBalance, command, domainKind)) {
 				throw new AccountingException(ErrorCode.EXTERNAL_ID_CONFLICT,
 						"Já existe conta com este externalId e dados diferentes.");
@@ -109,11 +114,13 @@ public class AccountService {
 
 	@Transactional(readOnly = true)
 	public LedgerPage ledger(String externalId, int page, int size) {
-		if (page < 0) {
-			throw new AccountingException(ErrorCode.VALIDATION_ERROR, "page deve ser maior ou igual a 0.");
+		if (page < 0 || page > MAX_PAGE) {
+			throw new AccountingException(ErrorCode.VALIDATION_ERROR,
+					"page deve estar entre 0 e " + MAX_PAGE + ".");
 		}
-		if (size < 1 || size > 200) {
-			throw new AccountingException(ErrorCode.VALIDATION_ERROR, "size deve estar entre 1 e 200.");
+		if (size < 1 || size > MAX_SIZE) {
+			throw new AccountingException(ErrorCode.VALIDATION_ERROR,
+					"size deve estar entre 1 e " + MAX_SIZE + ".");
 		}
 		if (externalId == null || externalId.isBlank()) {
 			throw new AccountingException(ErrorCode.VALIDATION_ERROR, "externalId obrigatório.");
