@@ -330,3 +330,8 @@ O `leg_count` sozinho não bastava: o `INSERT` que falha com duplicata deixa X n
 - **GREEN**: `LedgerMapper.findEntriesByPostingKeys` (SELECT sem lock) antes do `Balance.apply`/`INSERT`; chave visível = classificação por `FOR UPDATE` sem tentar o `INSERT`. `data_locks` com o replay aberto: só `posting_key|X,REC_NOT_GAP` ×2 e `PRIMARY|X,REC_NOT_GAP` ×2; o `post` novo em contas disjuntas conclui em < 3 s. Unitários novos: `preChecagemVisivelDevolveDuplicataSemInsertMesmoSemSaldo`, `preChecagemVisivelComConteudoDivergenteEConflitoSemInsert`.
 - **Tetos remanescentes** (ADR 034 / `research.md` D5): duplicata concorrente invisível ao snapshot do chamador ainda passa pelo `INSERT`/supremum; falha de regra de negócio com chaves invisíveis pega gap lock até o rollback (contrato rollback-only).
 - O `consult` de tier forte e os reviews independentes foram feitos por Claude opus + Gemini-high. **Revisão humana (risco Crítico) continua pendente.**
+
+### CR-1 (re-review): visibilidade parcial no replay
+
+- **RED** (sobre `2650966`): `./mvnw verify -Dtest=NoSuch -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='PostingReplayLockIT#replayComPernaExtraFalhaSemGapLock' -Dfailsafe.failIfNoSpecifiedTests=false` falhou: replay com 3 pernas (d,c do original + e) fez `FOR UPDATE IN (...)` incluindo a chave ausente; `data_locks`: `posting_key|X supremum pseudo-record` + `posting_key|X,REC_NOT_GAP` ×2 + `PRIMARY|X,REC_NOT_GAP` ×2.
+- **GREEN**: pré-checagem com `visible.size() != keys.size()` lança `POSTING_KEY_CONFLICT` direto, sem leitura travante; o teste confirma o código e ausência de `GAP`/supremum. ADR 034 e `research.md` D5 ajustados (teto (a) inclui `posting_key S` next-key e a nota de requisições idênticas simultâneas).

@@ -21,6 +21,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountKind;
+import dev.pedrolucazx.aetherpay.accounting.domain.AccountingException;
+import dev.pedrolucazx.aetherpay.accounting.domain.ErrorCode;
 import dev.pedrolucazx.aetherpay.accounting.domain.SystemCode;
 import dev.pedrolucazx.aetherpay.accounting.service.EntryType;
 import dev.pedrolucazx.aetherpay.accounting.service.OperationType;
@@ -88,6 +90,62 @@ class PostingReplayLockIT extends MySqlIntegrationIT {
 			PostingResult replayResult = replay.get(10, TimeUnit.SECONDS);
 			assertThat(replayResult.duplicate()).isTrue();
 			assertThat(replayResult.postingId()).isEqualTo(original.postingId());
+		} finally {
+			release.countDown();
+			pool.shutdownNow();
+		}
+	}
+
+	/** Visibilidade parcial (d,c visíveis; e não): conflito direto, sem leitura travante de chave ausente. */
+	@Test
+	void replayComPernaExtraFalhaSemGapLock() throws Exception {
+		long clearing = systemAccountId(SystemCode.PIX_CLEARING);
+		long origin = newAccount(AccountKind.MERCHANT);
+		long extra = newAccount(AccountKind.MERCHANT);
+		String eventId = "partial-" + UUID.randomUUID();
+		postingService.post(command(eventId, clearing, origin));
+
+		PostingCommand threeLegs = new PostingCommand(eventId, "replay lock", 1L, null, List.of(
+				new PostingCommand.Leg("d", clearing, EntryType.DEBIT, 100, OperationType.PIX_RECEIPT),
+				new PostingCommand.Leg("c", origin, EntryType.CREDIT, 60, OperationType.PIX_RECEIPT),
+				new PostingCommand.Leg("e", extra, EntryType.CREDIT, 40, OperationType.PIX_RECEIPT)));
+
+		CountDownLatch failed = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		ExecutorService pool = Executors.newFixedThreadPool(1);
+		java.util.concurrent.atomic.AtomicReference<ErrorCode> code = new java.util.concurrent.atomic.AtomicReference<>();
+		try {
+			Future<?> caller = pool.submit(() -> {
+				try {
+					transactionTemplate.execute(status -> {
+						try {
+							postingService.post(threeLegs);
+						} catch (AccountingException ex) {
+							code.set(ex.code());
+						}
+						failed.countDown();
+						try {
+							release.await(20, TimeUnit.SECONDS);
+						} catch (InterruptedException ex) {
+							Thread.currentThread().interrupt();
+						}
+						return null;
+					});
+				} catch (org.springframework.transaction.UnexpectedRollbackException expected) {
+					// erro de negócio marca rollback-only (contrato da porta)
+				}
+			});
+			assertThat(failed.await(20, TimeUnit.SECONDS)).isTrue();
+
+			List<String> locks = ledgerLocks();
+			System.out.println("DATA_LOCKS visibilidade parcial: " + locks);
+			assertThat(code.get()).isEqualTo(ErrorCode.POSTING_KEY_CONFLICT);
+			assertThat(locks).as("locks de ledger_entries com a tx aberta: %s", locks)
+					.noneMatch(l -> l.contains("supremum")
+							|| (l.contains("GAP") && !l.contains("REC_NOT_GAP")));
+
+			release.countDown();
+			caller.get(10, TimeUnit.SECONDS);
 		} finally {
 			release.countDown();
 			pool.shutdownNow();

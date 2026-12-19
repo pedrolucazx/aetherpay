@@ -81,7 +81,13 @@ public class PostingService {
 		// Pré-checagem sem lock: chave visível = replay/conflito, classifica só com lock de registro e
 		// nem tenta o INSERT (a duplicata deixaria X no supremum até o commit do chamador, ADR 034).
 		List<String> keys = posting.legs().stream().map(posting::postingKey).toList();
-		if (!ledgerMapper.findEntriesByPostingKeys(keys).isEmpty()) {
+		List<LedgerEntry> visible = ledgerMapper.findEntriesByPostingKeys(keys);
+		if (!visible.isEmpty()) {
+			// Visibilidade parcial = chave pedida que não faz parte do original (cada lançamento é
+			// commitado atômico): conflito direto, sem leitura travante de chave ausente (gap lock).
+			if (visible.size() != keys.size()) {
+				throw conflict(null);
+			}
 			return resolveExisting(posting, command, null, true);
 		}
 
