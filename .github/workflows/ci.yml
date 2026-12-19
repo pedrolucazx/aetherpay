@@ -73,3 +73,58 @@ jobs:
         uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
       - if: github.actor != 'dependabot[bot]' && !github.event.pull_request.head.repo.fork
         run: ./mvnw -B org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar
+
+  sonar-comments:
+    needs: integration
+    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]' && !github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const api = 'https://sonarcloud.io/api';
+            const project = 'pedrolucazx_aetherpay';
+            const pr = context.payload.pull_request;
+            const sha = pr.head.sha;
+            const get = async (path) => {
+              const res = await fetch(`${api}/${path}`);
+              if (!res.ok) throw new Error(`SonarCloud ${path}: HTTP ${res.status}`);
+              return res.json();
+            };
+
+            let analyzed = false;
+            for (let i = 0; i < 30 && !analyzed; i++) {
+              const { pullRequests } = await get(`project_pull_requests/list?project=${project}`);
+              analyzed = pullRequests.some(p => p.key === String(pr.number) && p.commit?.sha === sha);
+              if (!analyzed) await new Promise(r => setTimeout(r, 10000));
+            }
+            if (!analyzed) throw new Error(`SonarCloud não analisou ${sha} em 5 min`);
+
+            const { issues } = await get(`issues/search?componentKeys=${project}&pullRequest=${pr.number}&resolved=false&ps=100`);
+            const existing = await github.paginate(github.rest.pulls.listReviewComments, {
+              ...context.repo, pull_number: pr.number,
+            });
+            const posted = new Set(existing.map(c => c.body.match(/<!-- sonar:(\S+) -->/)?.[1]).filter(Boolean));
+
+            for (const issue of issues) {
+              if (posted.has(issue.key) || !issue.line) continue;
+              const body = [
+                `**SonarCloud** \`${issue.severity}\` · \`${issue.rule}\``,
+                '',
+                issue.message,
+                '',
+                `https://sonarcloud.io/project/issues?id=${project}&pullRequest=${pr.number}&open=${issue.key}`,
+                `<!-- sonar:${issue.key} -->`,
+              ].join('\n');
+              try {
+                await github.rest.pulls.createReviewComment({
+                  ...context.repo, pull_number: pr.number, commit_id: sha,
+                  path: issue.component.split(':').slice(1).join(':'), line: issue.line, side: 'RIGHT', body,
+                });
+              } catch (e) {
+                core.warning(`${issue.key} fora do diff (${e.status}): ${issue.message}`);
+              }
+            }
+            core.info(`${issues.length} issue(s) no SonarCloud`);
