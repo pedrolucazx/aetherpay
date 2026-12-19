@@ -68,7 +68,7 @@ Se `graphify-out/graph.json` existir (local, fora do git), use-o antes de busca 
 ```bash
 ./mvnw test              # testes (gate obrigatório antes de pedir review)
 ./mvnw verify            # build completo
-./mvnw spring-boot:run   # sobe em http://localhost:8080 (Swagger em /swagger-ui.html)
+./mvnw spring-boot:run   # sobe em http://localhost:8080 (Swagger em /docs)
 ```
 
 Sem linter/formatter configurado ainda; sem Docker Compose ainda (entra na Onda 1).
