@@ -21,9 +21,7 @@ public record Account(
 		if (kind == null || kind == AccountKind.SYSTEM) {
 			throw invalid("Conta SYSTEM não pode ser criada por esta rota.");
 		}
-		if (externalId == null || !EXTERNAL_ID.matcher(externalId).matches()) {
-			throw invalid("externalId fora do padrão [A-Za-z0-9._:-]{1,64}.");
-		}
+		requireValidExternalId(externalId);
 		if (ownerExternalId == null || ownerExternalId.isBlank() || ownerExternalId.length() > MAX_OWNER_ID) {
 			throw invalid("ownerExternalId deve ter 1 a 64 caracteres.");
 		}
@@ -39,6 +37,15 @@ public record Account(
 		}
 		return new Account(null, externalId, ownerExternalId, kind, null, AccountStatus.ACTIVE,
 				statementClosingDay, statementDueDay);
+	}
+
+	/** Única validação de externalId (abertura e consultas): regex do padrão, sem "." nem "..". */
+	public static String requireValidExternalId(String externalId) {
+		if (externalId == null || !EXTERNAL_ID.matcher(externalId).matches()
+				|| externalId.equals(".") || externalId.equals("..")) {
+			throw invalid("externalId fora do padrão [A-Za-z0-9._:-]{1,64} (\".\" e \"..\" são proibidos).");
+		}
+		return externalId;
 	}
 
 	private static boolean validDay(Integer day) {

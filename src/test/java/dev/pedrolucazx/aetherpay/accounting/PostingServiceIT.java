@@ -517,4 +517,20 @@ class PostingServiceIT extends MySqlIntegrationIT {
 		assertThatThrownBy(() -> postingService.post(null))
 				.satisfies(ex -> assertCode(ex, ErrorCode.INVALID_POSTING));
 	}
+
+	/** CR-3 / ADR 034: erro de negócio da porta marca a transação do chamador como rollback-only. */
+	@Test
+	void erroDeNegocioMarcaTransacaoDoChamadorComoRollbackOnly() {
+		long emptyChecking = newAccount(AccountKind.CHECKING);
+		long clearing = systemAccountId(SystemCode.PIX_CLEARING);
+
+		assertThatThrownBy(() -> transactionTemplate.execute(status -> {
+			try {
+				post(eventId(), emptyChecking, clearing, 100, OperationType.PURCHASE_CAPTURE);
+			} catch (AccountingException ex) {
+				assertCode(ex, ErrorCode.INSUFFICIENT_FUNDS_OR_LIMIT);
+			}
+			return null; // chamador engole o erro e tenta seguir/commitar na mesma transação
+		})).isInstanceOf(org.springframework.transaction.UnexpectedRollbackException.class);
+	}
 }

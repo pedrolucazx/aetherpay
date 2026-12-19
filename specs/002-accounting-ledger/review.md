@@ -309,3 +309,17 @@ constraints, replay completo, UTC), `plan.md` (Conflict #3, idempotência sem ga
   `consult` de tier forte (bloqueado por `OpenCode Go weekly usage limit reached`). A feature
   **não** deve ser declarada pronta nem receber `git push` antes disso. `.specify/memory/constitution.md`
   já estava modificado antes desta feature e não entra no commit.
+
+## Correções do review independente (SEC-01, SEC-02, CR-1..CR-4)
+
+Comandos: unitários `./mvnw test -Dtest=<Classe>`; IT único `./mvnw verify -Dtest=NoSuch -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=<Classe[#método]> -Dfailsafe.failIfNoSpecifiedTests=false`.
+
+| Fix | Teste | RED | GREEN |
+|---|---|---|---|
+| SEC-01 float na borda | `AccountControllerWebTest.numeroDecimalEmCampoInteiroRetorna400SemChamarServico` | `./mvnw test -Dtest=AccountControllerWebTest`: `10.50`/`10.7` aceitos, serviço chamado (NPE no mock, sem 400) | `spring.jackson.deserialization.accept-float-as-int=false` em `application.properties`; o slice `@WebMvcTest` lê a propriedade; 400 `VALIDATION_ERROR`, `verifyNoInteractions(accountService)` |
+| SEC-02 externalId | `AccountTest.externalIdPontoBarraDuplaEEspacoFinalRejeitados`; `AccountServiceIT.externalIdComEspacoFinalNaoCasaComContaExistente` | unitário: `"."` aceito ("Expecting code to raise a throwable"); IT com `AccountService` revertido: `get("acc-x ")` não lançou | `Account.requireValidExternalId` (regex + rejeita `.`/`..`) usada por `open`, `get`, `ledger` |
+| CR-1 replay sem gap lock | `PostingReplayLockIT.replayNaoSegraLockEmIdxLedgerPosting` | código anterior: `performance_schema.data_locks` mostrava 3× `idx_ledger_posting|S` (next-key) com o replay aberto | `leg_count` (V1 + `CHECK >= 2`), replay por `posting_key FOR UPDATE` + `leg_count`; `findEntriesByPostingIdForShare` removido; nenhum lock em `idx_ledger_posting`. `PostingServiceTest` atualizado (leg_count divergente/subconjunto = `POSTING_KEY_CONFLICT`) |
+| CR-2 teto documentado | — | — | ADR 034, `research.md` D5, `contracts/posting-port.md` |
+| CR-3 rollback-only | `PostingServiceIT.erroDeNegocioMarcaTransacaoDoChamadorComoRollbackOnly` | n/a: o teste fixa contrato já existente (passou na primeira execução, `UnexpectedRollbackException`) | idem |
+
+**Limite não resolvido (CR-1):** a exigência "novo `post` concorrente em contas disjuntas conclui enquanto o replay está aberto" **não** é satisfeita só com `leg_count`. Reproduzido com sessões MySQL 8.0 cruas: o `INSERT` multi-linha que falha com duplicata (INSERT-first) deixa lock X no supremum de `PRIMARY` e `entry_uuid` (e `S` em `posting_key`) até o fim da transação; um INSERT novo espera 3 s e dá `CannotAcquireLockException`. Isso existe com ou sem o `FOR SHARE`. O IT afirma só o que o fix garante (sem lock em `idx_ledger_posting`); eliminar o resto exige mudar INSERT-first — decisão em aberto para consult/ADR. Documentado no ADR 034 e em `research.md` D5.

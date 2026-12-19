@@ -16,6 +16,7 @@
 			<arg column="amount_cents" javaType="_long"/>
 			<arg column="balance_after_cents" javaType="_long"/>
 			<arg column="description" javaType="java.lang.String"/>
+			<arg column="leg_count" javaType="_int"/>
 			<arg column="created_at" javaType="java.time.LocalDateTime"/>
 		</constructor>
 	</resultMap>
@@ -23,19 +24,19 @@
 	<insert id="insertEntries">
 		INSERT INTO ledger_entries (entry_uuid, posting_id, posting_key, transaction_id,
 			pix_receipt_id, account_id, entry_type, operation_type, amount_cents,
-			balance_after_cents, description)
+			balance_after_cents, description, leg_count)
 		VALUES
 		<foreach collection="entries" item="e" separator=",">
 			(#{e.entryUuid}, #{e.postingId}, #{e.postingKey}, #{e.transactionId},
 			#{e.pixReceiptId}, #{e.accountId}, #{e.entryType}, #{e.operationType},
-			#{e.amountCents}, #{e.balanceAfterCents}, #{e.description})
+			#{e.amountCents}, #{e.balanceAfterCents}, #{e.description}, #{e.legCount})
 		</foreach>
 	</insert>
 
 	<select id="lockEntriesByPostingKeys" resultMap="ledgerEntryMap">
 		SELECT id, entry_uuid, posting_id, posting_key, transaction_id, pix_receipt_id,
 			account_id, entry_type, operation_type, amount_cents, balance_after_cents,
-			description, created_at
+			description, leg_count, created_at
 		FROM ledger_entries
 		WHERE posting_key IN
 		<foreach collection="keys" item="key" open="(" separator="," close=")">
@@ -45,20 +46,10 @@
 		FOR UPDATE
 	</select>
 
-	<select id="findEntriesByPostingIdForShare" resultMap="ledgerEntryMap">
-		SELECT id, entry_uuid, posting_id, posting_key, transaction_id, pix_receipt_id,
-			account_id, entry_type, operation_type, amount_cents, balance_after_cents,
-			description, created_at
-		FROM ledger_entries
-		WHERE posting_id = #{postingId}
-		ORDER BY posting_key ASC
-		FOR SHARE
-	</select>
-
 	<select id="findByPostingId" resultMap="ledgerEntryMap">
 		SELECT id, entry_uuid, posting_id, posting_key, transaction_id, pix_receipt_id,
 			account_id, entry_type, operation_type, amount_cents, balance_after_cents,
-			description, created_at
+			description, leg_count, created_at
 		FROM ledger_entries
 		WHERE posting_id = #{postingId}
 		ORDER BY id ASC
@@ -67,7 +58,7 @@
 	<select id="findPage" resultMap="ledgerEntryMap">
 		SELECT id, entry_uuid, posting_id, posting_key, transaction_id, pix_receipt_id,
 			account_id, entry_type, operation_type, amount_cents, balance_after_cents,
-			description, created_at
+			description, leg_count, created_at
 		FROM ledger_entries
 		WHERE account_id = #{accountId}
 		ORDER BY created_at ASC, id ASC

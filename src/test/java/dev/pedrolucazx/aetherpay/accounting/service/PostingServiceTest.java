@@ -75,11 +75,11 @@ class PostingServiceTest {
 				new LedgerEntry(1L, "uuid-d", postingId, eventId + ":d", 1L, null, DEBIT_ACCOUNT,
 						dev.pedrolucazx.aetherpay.accounting.domain.EntryType.DEBIT,
 						dev.pedrolucazx.aetherpay.accounting.domain.OperationType.PIX_RECEIPT,
-						amount, 900L, description, createdAt),
+						amount, 900L, description, 2, createdAt),
 				new LedgerEntry(2L, "uuid-c", postingId, eventId + ":c", 1L, null, CREDIT_ACCOUNT,
 						dev.pedrolucazx.aetherpay.accounting.domain.EntryType.CREDIT,
 						dev.pedrolucazx.aetherpay.accounting.domain.OperationType.PIX_RECEIPT,
-						amount, 100L, description, createdAt));
+						amount, 100L, description, 2, createdAt));
 	}
 
 	private static DuplicateKeyException postingKeyDuplicate() {
@@ -173,7 +173,6 @@ class PostingServiceTest {
 		stubCheckingDebitSemSaldo();
 		List<LedgerEntry> original = entries(EVENT, "post-orig", 100L, DESCRIPTION);
 		when(ledgerMapper.lockEntriesByPostingKeys(anyList())).thenReturn(original);
-		when(ledgerMapper.findEntriesByPostingIdForShare("post-orig")).thenReturn(original);
 
 		PostingResult replay = service.post(command());
 
@@ -204,7 +203,6 @@ class PostingServiceTest {
 		List<LedgerEntry> original = entries(EVENT, "post-orig", 100L, DESCRIPTION);
 		when(ledgerMapper.insertEntries(anyList())).thenThrow(postingKeyDuplicate());
 		when(ledgerMapper.lockEntriesByPostingKeys(anyList())).thenReturn(original);
-		when(ledgerMapper.findEntriesByPostingIdForShare("post-orig")).thenReturn(original);
 
 		PostingResult replay = service.post(command());
 
@@ -241,7 +239,6 @@ class PostingServiceTest {
 					assertThat(ex.code()).isEqualTo(ErrorCode.POSTING_KEY_CONFLICT);
 					assertThat(ex.getCause()).isSameAs(duplicate);
 				});
-		verify(ledgerMapper, never()).findEntriesByPostingIdForShare(any());
 	}
 
 	@Test
@@ -251,7 +248,6 @@ class PostingServiceTest {
 		List<LedgerEntry> original = entries(EVENT, "post-orig", 100L, "outra descrição");
 		when(ledgerMapper.insertEntries(anyList())).thenThrow(duplicate);
 		when(ledgerMapper.lockEntriesByPostingKeys(anyList())).thenReturn(original);
-		when(ledgerMapper.findEntriesByPostingIdForShare("post-orig")).thenReturn(original);
 
 		assertThatThrownBy(() -> service.post(command()))
 				.isInstanceOfSatisfying(AccountingException.class, ex -> {
@@ -264,10 +260,13 @@ class PostingServiceTest {
 	void duplicataComLancamentoOriginalDeOutroTamanhoEConflitoComCausa() {
 		stubSystemDebit();
 		DuplicateKeyException duplicate = postingKeyDuplicate();
-		List<LedgerEntry> original = entries(EVENT, "post-orig", 100L, DESCRIPTION);
+		List<LedgerEntry> original = entries(EVENT, "post-orig", 100L, DESCRIPTION).stream()
+				.map(e -> new LedgerEntry(e.id(), e.entryUuid(), e.postingId(), e.postingKey(), e.transactionId(),
+						e.pixReceiptId(), e.accountId(), e.entryType(), e.operationType(), e.amountCents(),
+						e.balanceAfterCents(), e.description(), 3, e.createdAt()))
+				.toList();
 		when(ledgerMapper.insertEntries(anyList())).thenThrow(duplicate);
 		when(ledgerMapper.lockEntriesByPostingKeys(anyList())).thenReturn(original);
-		when(ledgerMapper.findEntriesByPostingIdForShare("post-orig")).thenReturn(List.of(original.get(0)));
 
 		assertThatThrownBy(() -> service.post(command()))
 				.isInstanceOfSatisfying(AccountingException.class, ex -> {
@@ -287,7 +286,7 @@ class PostingServiceTest {
 				original.get(1).pixReceiptId(), original.get(1).accountId(),
 				original.get(1).entryType(), original.get(1).operationType(),
 				original.get(1).amountCents(), original.get(1).balanceAfterCents(),
-				original.get(1).description(), original.get(1).createdAt()));
+				original.get(1).description(), 2, original.get(1).createdAt()));
 		when(ledgerMapper.insertEntries(anyList())).thenThrow(duplicate);
 		when(ledgerMapper.lockEntriesByPostingKeys(anyList())).thenReturn(mixed);
 
@@ -296,6 +295,5 @@ class PostingServiceTest {
 					assertThat(ex.code()).isEqualTo(ErrorCode.POSTING_KEY_CONFLICT);
 					assertThat(ex.getCause()).isSameAs(duplicate);
 				});
-		verify(ledgerMapper, never()).findEntriesByPostingIdForShare(any());
 	}
 }

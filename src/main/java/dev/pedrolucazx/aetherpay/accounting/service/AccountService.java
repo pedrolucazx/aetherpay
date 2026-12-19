@@ -127,9 +127,7 @@ public class AccountService {
 
 	@Transactional(readOnly = true)
 	public AccountView get(String externalId) {
-		if (externalId == null || externalId.isBlank()) {
-			throw new AccountingException(ErrorCode.VALIDATION_ERROR, "externalId obrigatório.");
-		}
+		Account.requireValidExternalId(externalId);
 		Account account = accountMapper.findByExternalId(externalId);
 		if (account == null) {
 			throw new AccountingException(ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente.");
@@ -152,9 +150,7 @@ public class AccountService {
 			throw new AccountingException(ErrorCode.VALIDATION_ERROR,
 					"size deve estar entre 1 e " + MAX_SIZE + ".");
 		}
-		if (externalId == null || externalId.isBlank()) {
-			throw new AccountingException(ErrorCode.VALIDATION_ERROR, "externalId obrigatório.");
-		}
+		Account.requireValidExternalId(externalId);
 		Account account = accountMapper.findByExternalId(externalId);
 		if (account == null) {
 			throw new AccountingException(ErrorCode.ACCOUNT_NOT_FOUND, "Conta inexistente.");

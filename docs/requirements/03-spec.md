@@ -202,6 +202,7 @@ CREATE TABLE ledger_entries (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     entry_uuid VARCHAR(64) NOT NULL UNIQUE,
     posting_id VARCHAR(64) NOT NULL,                 -- agrupa as pernas de um lançamento (Σ DEBIT = Σ CREDIT)
+    leg_count SMALLINT NOT NULL,                     -- nº de pernas do lançamento, igual em todas; replay confere sem ler por posting_id (ADR 034)
     posting_key VARCHAR(160) NOT NULL UNIQUE,        -- '<event_id>:<perna>'; impede lançamento duplicado (ADR 012)
     transaction_id BIGINT NULL,
     pix_receipt_id BIGINT NULL,                      -- Pix sem cobrança conhecida não tem transação (ADR 026)
@@ -219,6 +220,7 @@ CREATE TABLE ledger_entries (
     CONSTRAINT fk_ledger_account FOREIGN KEY (account_id) REFERENCES accounts(id),
     CONSTRAINT ck_ledger_ref CHECK ((transaction_id IS NULL) <> (pix_receipt_id IS NULL)),
     CONSTRAINT ck_ledger_amount CHECK (amount_cents > 0),
+    CONSTRAINT ck_ledger_leg_count CHECK (leg_count >= 2),
     INDEX idx_ledger_account_created (account_id, created_at),
     INDEX idx_ledger_posting (posting_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

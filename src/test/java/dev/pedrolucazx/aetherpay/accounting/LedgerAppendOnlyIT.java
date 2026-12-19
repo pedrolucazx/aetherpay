@@ -30,8 +30,8 @@ class LedgerAppendOnlyIT extends MySqlIntegrationIT {
 			int transactionId, Integer pixReceiptId) throws SQLException {
 		try (PreparedStatement ps = connection.prepareStatement(
 				"INSERT INTO ledger_entries (entry_uuid, posting_id, posting_key, transaction_id, pix_receipt_id, "
-						+ "account_id, entry_type, operation_type, amount_cents, balance_after_cents, description) "
-						+ "VALUES (?, ?, ?, ?, ?, ?, 'DEBIT', 'PURCHASE_CAPTURE', ?, ?, 'teste')")) {
+						+ "account_id, entry_type, operation_type, amount_cents, balance_after_cents, description, leg_count) "
+						+ "VALUES (?, ?, ?, ?, ?, ?, 'DEBIT', 'PURCHASE_CAPTURE', ?, ?, 'teste', 2)")) {
 			ps.setString(1, UUID.randomUUID().toString());
 			ps.setString(2, UUID.randomUUID().toString());
 			ps.setString(3, key);

@@ -3,7 +3,6 @@ package dev.pedrolucazx.aetherpay.accounting.service;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -95,7 +94,7 @@ public class PostingService {
 				entries.add(new LedgerEntry(null, UUID.randomUUID().toString(), postingId,
 						posting.postingKey(domainLeg), posting.transactionId(), posting.pixReceiptId(),
 						domainLeg.accountId(), domainLeg.side(), domainLeg.operation(), domainLeg.amountCents(),
-						applied.balanceAfterCents(), posting.description(), null));
+						applied.balanceAfterCents(), posting.description(), posting.legs().size(), null));
 			}
 		} catch (AccountingException ex) {
 			// Repetição de um lançamento já efetivado continua idempotente mesmo se saldo/status
@@ -151,30 +150,19 @@ public class PostingService {
 		if (existing.size() != keys.size()) {
 			throw conflict(cause);
 		}
+		// Replay exato = todas as chaves pedidas existem, mesmo posting_id e leg_count == nº de pernas
+		// pedidas (o lançamento original não tem pernas além destas). Sem leitura por posting_id:
+		// idx_ledger_posting não é único e FOR SHARE nele seguraria gap lock até o commit (ADR 034).
 		String originalPostingId = existing.get(0).postingId();
-		Map<String, LedgerEntry> existingByKey = new LinkedHashMap<>();
-		for (LedgerEntry entry : existing) {
-			if (!Objects.equals(originalPostingId, entry.postingId())
-					|| existingByKey.put(entry.postingKey(), entry) != null) {
-				throw conflict(cause);
-			}
-		}
 		if (originalPostingId == null) {
 			throw conflict(cause);
 		}
-		List<LedgerEntry> originalEntries = ledgerMapper.findEntriesByPostingIdForShare(originalPostingId);
-		if (originalEntries.size() != keys.size()) {
-			throw conflict(cause);
-		}
 		Map<String, LedgerEntry> originalByKey = new HashMap<>();
-		for (LedgerEntry entry : originalEntries) {
-			if (!originalPostingId.equals(entry.postingId())
+		for (LedgerEntry entry : existing) {
+			if (!originalPostingId.equals(entry.postingId()) || entry.legCount() != keys.size()
 					|| originalByKey.put(entry.postingKey(), entry) != null) {
 				throw conflict(cause);
 			}
-		}
-		if (!originalByKey.keySet().equals(new HashSet<>(keys))) {
-			throw conflict(cause);
 		}
 		List<AppliedLeg> legs = new ArrayList<>();
 		for (int i = 0; i < posting.legs().size(); i++) {

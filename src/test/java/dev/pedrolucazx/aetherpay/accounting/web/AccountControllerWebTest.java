@@ -379,4 +379,20 @@ class AccountControllerWebTest {
 			assertProblem(result, 422, code.name());
 		}
 	}
+
+	@Test
+	void numeroDecimalEmCampoInteiroRetorna400SemChamarServico() throws Exception {
+		for (String body : List.of(
+				"{\"externalId\":\"acc-1\",\"ownerExternalId\":\"cli-1\",\"kind\":\"CREDIT_CARD\","
+						+ "\"creditLimitCents\":10.50,\"statementClosingDay\":10,\"statementDueDay\":20}",
+				"{\"externalId\":\"acc-1\",\"ownerExternalId\":\"cli-1\",\"kind\":\"CREDIT_CARD\","
+						+ "\"creditLimitCents\":1050,\"statementClosingDay\":10.7,\"statementDueDay\":20}")) {
+			MvcResult result = mockMvc.perform(post("/accounts")
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(body))
+					.andReturn();
+			assertProblem(result, 400, "VALIDATION_ERROR");
+		}
+		org.mockito.Mockito.verifyNoInteractions(accountService);
+	}
 }

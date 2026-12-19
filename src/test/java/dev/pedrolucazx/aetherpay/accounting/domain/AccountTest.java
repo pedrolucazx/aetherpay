@@ -73,4 +73,17 @@ class AccountTest {
 		assertThatThrownBy(() -> Account.open("acc-2", "cli-1", AccountKind.MERCHANT, null, 10, null))
 				.isInstanceOfSatisfying(AccountingException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION_ERROR));
 	}
+
+	@Test
+	void externalIdPontoBarraDuplaEEspacoFinalRejeitados() {
+		for (String id : new String[] {".", "..", "acc-1 ", " acc-1", "acc-1\n"}) {
+			assertThatThrownBy(() -> Account.requireValidExternalId(id))
+					.isInstanceOfSatisfying(AccountingException.class,
+							e -> assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION_ERROR));
+			assertThatThrownBy(() -> Account.open(id, "cli-1", AccountKind.CHECKING, null, null, null))
+					.isInstanceOfSatisfying(AccountingException.class,
+							e -> assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION_ERROR));
+		}
+		assertThat(Account.requireValidExternalId("a.b")).isEqualTo("a.b");
+	}
 }

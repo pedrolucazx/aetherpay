@@ -16,5 +16,6 @@ public record LedgerEntry(
 		long amountCents,
 		long balanceAfterCents,
 		String description,
+		int legCount,
 		LocalDateTime createdAt) {
 }

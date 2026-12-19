@@ -35,7 +35,7 @@ Consistência: `available_balance` (ou `credit_used`) = Σ pernas da conta, veri
 
 ### LedgerEntry (`ledger_entries`) — append-only
 
-Colunas da spec §3: `id`, `entry_uuid` VARCHAR(64) UNIQUE, `posting_id` VARCHAR(64), `posting_key` UNIQUE, `transaction_id` NULL, `pix_receipt_id` NULL, `account_id`, `entry_type`, `operation_type` (9 valores da spec), `amount_cents`, `balance_after_cents`, `description` (≤ 255), `created_at` (TIMESTAMP; sessão/banco em UTC).
+Colunas da spec §3: `id`, `entry_uuid` VARCHAR(64) UNIQUE, `posting_id` VARCHAR(64), `leg_count` SMALLINT NOT NULL (nº de pernas do lançamento, igual em todas as pernas; `CHECK (leg_count >= 2)`), `posting_key` UNIQUE, `transaction_id` NULL, `pix_receipt_id` NULL, `account_id`, `entry_type`, `operation_type` (9 valores da spec), `amount_cents`, `balance_after_cents`, `description` (≤ 255), `created_at` (TIMESTAMP; sessão/banco em UTC).
 
 **[Δ] FR-019**: removidos `fk_ledger_tx` e `fk_ledger_receipt` (as tabelas `transactions`/`pix_receipts` são do módulo `payment`, regra 14). Mantidos `fk_ledger_account` e `ck_ledger_ref CHECK ((transaction_id IS NULL) <> (pix_receipt_id IS NULL))`. A FK é promovida na migration da feature que criar essas tabelas.
 
@@ -43,7 +43,7 @@ Colunas da spec §3: `id`, `entry_uuid` VARCHAR(64) UNIQUE, `posting_id` VARCHAR
 
 Índices da spec: `idx_ledger_account_created (account_id, created_at)`, `idx_ledger_posting (posting_id)`, mais os UNIQUE de `entry_uuid` e `posting_key`.
 
-`[Δ]` `BalanceRecord` 1:1 com `Account`: conta existente sem registro de saldo é inconsistência interna (`IllegalStateException` logada, 5xx), nunca `ACCOUNT_NOT_FOUND` nem `EXTERNAL_ID_CONFLICT`; `DuplicateKeyException` só é traduzida para conflito de negócio quando a constraint é `accounts.external_id` ou `ledger_entries.posting_key` (outras são relançadas com causa). Na repetição de lançamento, a verificação de duplicata compara o conjunto completo de pernas do `posting_id` original (`findEntriesByPostingIdForShare`), não só as chaves pedidas — subconjunto/sobra é `POSTING_KEY_CONFLICT`. `posting_key`/`entry_uuid` continuam `VARCHAR(64)`/`VARCHAR(160)` como na spec; `created_at` é escrito/lido com sessão UTC (`Hikari connection-init-sql`).
+`[Δ]` `BalanceRecord` 1:1 com `Account`: conta existente sem registro de saldo é inconsistência interna (`IllegalStateException` logada, 5xx), nunca `ACCOUNT_NOT_FOUND` nem `EXTERNAL_ID_CONFLICT`; `DuplicateKeyException` só é traduzida para conflito de negócio quando a constraint é `accounts.external_id` ou `ledger_entries.posting_key` (outras são relançadas com causa). Na repetição de lançamento, a verificação de duplicata trava só as `posting_key` pedidas (lock de registro) e confere `leg_count == nº de pernas pedidas` em cada linha, mesmo `posting_id` e conteúdo — subconjunto/sobra é `POSTING_KEY_CONFLICT`; não há leitura por `posting_id` (evita gap lock em `idx_ledger_posting`, ADR 034). `posting_key`/`entry_uuid` continuam `VARCHAR(64)`/`VARCHAR(160)` como na spec; `created_at` é escrito/lido com sessão UTC (`Hikari connection-init-sql`).
 
 Sem `updated_at`: a linha nunca muda.
 

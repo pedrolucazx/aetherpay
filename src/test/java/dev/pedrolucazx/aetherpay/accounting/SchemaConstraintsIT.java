@@ -107,8 +107,8 @@ class SchemaConstraintsIT extends MySqlIntegrationIT {
 				PreparedStatement ps = connection.prepareStatement(
 						"INSERT INTO ledger_entries (entry_uuid, posting_id, posting_key, transaction_id, "
 								+ "account_id, entry_type, operation_type, amount_cents, balance_after_cents, "
-								+ "description, created_at) "
-								+ "VALUES (?, ?, ?, 1, ?, 'DEBIT', 'PURCHASE_CAPTURE', 100, 100, 'utc', "
+								+ "description, leg_count, created_at) "
+								+ "VALUES (?, ?, ?, 1, ?, 'DEBIT', 'PURCHASE_CAPTURE', 100, 100, 'utc', 2, "
 								+ "TIMESTAMP '2026-01-01 00:00:01')")) {
 			ps.setString(1, UUID.randomUUID().toString());
 			ps.setString(2, UUID.randomUUID().toString());

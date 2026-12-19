@@ -32,6 +32,7 @@ CREATE TABLE ledger_entries (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     entry_uuid VARCHAR(64) NOT NULL UNIQUE,
     posting_id VARCHAR(64) NOT NULL,
+    leg_count SMALLINT NOT NULL,
     posting_key VARCHAR(160) NOT NULL UNIQUE,
     transaction_id BIGINT NULL,
     pix_receipt_id BIGINT NULL,
@@ -47,6 +48,7 @@ CREATE TABLE ledger_entries (
     CONSTRAINT fk_ledger_account FOREIGN KEY (account_id) REFERENCES accounts(id),
     CONSTRAINT ck_ledger_ref CHECK ((transaction_id IS NULL) <> (pix_receipt_id IS NULL)),
     CONSTRAINT ck_ledger_amount CHECK (amount_cents > 0),
+    CONSTRAINT ck_ledger_leg_count CHECK (leg_count >= 2),
     INDEX idx_ledger_account_created (account_id, created_at),
     INDEX idx_ledger_posting (posting_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;

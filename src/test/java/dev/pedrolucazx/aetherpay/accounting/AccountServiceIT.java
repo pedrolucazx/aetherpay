@@ -527,4 +527,15 @@ class AccountServiceIT extends MySqlIntegrationIT {
 		assertThat(chk.creditUsedCents()).isNull();
 		assertThat(chk.creditReservedCents()).isNull();
 	}
+
+	@Test
+	void externalIdComEspacoFinalNaoCasaComContaExistente() {
+		accountService.create(new CreateAccountCommand("acc-x", "cli-x",
+				dev.pedrolucazx.aetherpay.accounting.service.AccountKind.CHECKING, null, null, null));
+
+		assertThatThrownBy(() -> accountService.get("acc-x ")).satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+		assertThatThrownBy(() -> accountService.ledger("acc-x ", 0, 10))
+				.satisfies(ex -> assertCode(ex, ErrorCode.VALIDATION_ERROR));
+		assertThat(accountService.get("acc-x").externalId()).isEqualTo("acc-x");
+	}
 }
