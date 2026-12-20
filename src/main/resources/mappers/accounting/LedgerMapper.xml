@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper">
+
+	<resultMap id="ledgerEntryMap" type="dev.pedrolucazx.aetherpay.accounting.domain.LedgerEntry">
+		<constructor>
+			<arg column="id" javaType="java.lang.Long"/>
+			<arg column="entry_uuid" javaType="java.lang.String"/>
+			<arg column="posting_id" javaType="java.lang.String"/>
+			<arg column="posting_key" javaType="java.lang.String"/>
+			<arg column="transaction_id" javaType="java.lang.Long"/>
+			<arg column="pix_receipt_id" javaType="java.lang.Long"/>
+			<arg column="account_id" javaType="_long"/>
+			<arg column="entry_type" javaType="dev.pedrolucazx.aetherpay.accounting.domain.EntryType"/>
+			<arg column="operation_type" javaType="dev.pedrolucazx.aetherpay.accounting.domain.OperationType"/>
+			<arg column="amount_cents" javaType="_long"/>
+			<arg column="balance_after_cents" javaType="_long"/>
+			<arg column="description" javaType="java.lang.String"/>
+			<arg column="leg_count" javaType="_int"/>
+			<arg column="created_at" javaType="java.time.LocalDateTime"/>
+		</constructor>
+	</resultMap>
+
+	<insert id="insertEntries">
+		INSERT INTO ledger_entries (entry_uuid, posting_id, posting_key, transaction_id,
+			pix_receipt_id, account_id, entry_type, operation_type, amount_cents,
+			balance_after_cents, description, leg_count)
+		VALUES
+		<foreach collection="entries" item="e" separator=",">
+			(#{e.entryUuid}, #{e.postingId}, #{e.postingKey}, #{e.transactionId},
+			#{e.pixReceiptId}, #{e.accountId}, #{e.entryType}, #{e.operationType},
+			#{e.amountCents}, #{e.balanceAfterCents}, #{e.description}, #{e.legCount})
+		</foreach>
+	</insert>
+
+	<select id="findEntriesByPostingKeys" resultMap="ledgerEntryMap">
+		SELECT id, entry_uuid, posting_id, posting_key, transaction_id, pix_receipt_id,
+			account_id, entry_type, operation_type, amount_cents, balance_after_cents,
+			description, leg_count, created_at
+		FROM ledger_entries
+		WHERE posting_key IN
+		<foreach collection="keys" item="key" open="(" separator="," close=")">
+			#{key}
+		</foreach>
+	</select>
+
+	<select id="lockEntriesByPostingKeys" resultMap="ledgerEntryMap">
+		SELECT id, entry_uuid, posting_id, posting_key, transaction_id, pix_receipt_id,
+			account_id, entry_type, operation_type, amount_cents, balance_after_cents,
+			description, leg_count, created_at
+		FROM ledger_entries
+		WHERE posting_key IN
+		<foreach collection="keys" item="key" open="(" separator="," close=")">
+			#{key}
+		</foreach>
+		ORDER BY posting_key ASC
+		FOR UPDATE
+	</select>
+
+	<select id="findByPostingId" resultMap="ledgerEntryMap">
+		SELECT id, entry_uuid, posting_id, posting_key, transaction_id, pix_receipt_id,
+			account_id, entry_type, operation_type, amount_cents, balance_after_cents,
+			description, leg_count, created_at
+		FROM ledger_entries
+		WHERE posting_id = #{postingId}
+		ORDER BY id ASC
+	</select>
+
+	<select id="findPage" resultMap="ledgerEntryMap">
+		SELECT id, entry_uuid, posting_id, posting_key, transaction_id, pix_receipt_id,
+			account_id, entry_type, operation_type, amount_cents, balance_after_cents,
+			description, leg_count, created_at
+		FROM ledger_entries
+		WHERE account_id = #{accountId}
+		ORDER BY created_at ASC, id ASC
+		LIMIT #{limit} OFFSET #{offset}
+	</select>
+</mapper>

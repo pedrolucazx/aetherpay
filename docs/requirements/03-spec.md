@@ -202,6 +202,7 @@ CREATE TABLE ledger_entries (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     entry_uuid VARCHAR(64) NOT NULL UNIQUE,
     posting_id VARCHAR(64) NOT NULL,                 -- agrupa as pernas de um lançamento (Σ DEBIT = Σ CREDIT)
+    leg_count SMALLINT NOT NULL,                     -- nº de pernas do lançamento, igual em todas; replay confere sem ler por posting_id (ADR 034)
     posting_key VARCHAR(160) NOT NULL UNIQUE,        -- '<event_id>:<perna>'; impede lançamento duplicado (ADR 012)
     transaction_id BIGINT NULL,
     pix_receipt_id BIGINT NULL,                      -- Pix sem cobrança conhecida não tem transação (ADR 026)
@@ -214,13 +215,26 @@ CREATE TABLE ledger_entries (
     balance_after_cents BIGINT NOT NULL,
     description VARCHAR(255) NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_ledger_tx FOREIGN KEY (transaction_id) REFERENCES transactions(id),
-    CONSTRAINT fk_ledger_receipt FOREIGN KEY (pix_receipt_id) REFERENCES pix_receipts(id),
+    -- Sem FK para transactions/pix_receipts: as tabelas são do módulo `payment`; a FK entra na
+    -- feature que criar essas tabelas (ADR 034). Até lá o ledger guarda só o ID.
     CONSTRAINT fk_ledger_account FOREIGN KEY (account_id) REFERENCES accounts(id),
     CONSTRAINT ck_ledger_ref CHECK ((transaction_id IS NULL) <> (pix_receipt_id IS NULL)),
+    CONSTRAINT ck_ledger_amount CHECK (amount_cents > 0),
+    CONSTRAINT ck_ledger_leg_count CHECK (leg_count >= 2),
     INDEX idx_ledger_account_created (account_id, created_at),
     INDEX idx_ledger_posting (posting_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
+
+-- Append-only também no banco (ADR 034; V2__ledger_append_only_triggers):
+CREATE TRIGGER ledger_entries_no_update
+BEFORE UPDATE ON ledger_entries
+FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ledger_entries é append-only';
+
+CREATE TRIGGER ledger_entries_no_delete
+BEFORE DELETE ON ledger_entries
+FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'ledger_entries é append-only';
 
 CREATE TABLE card_network_settlements (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -375,7 +389,7 @@ Convenções:
 - Conta `CHECKING`/`MERCHANT`/`SYSTEM`: `DEBIT` reduz `available_balance`, `CREDIT` aumenta.
 - Conta `CREDIT_CARD`: `DEBIT` aumenta `credit_used`, `CREDIT` reduz.
 - **Autorização e retenção não são lançamentos.** Reserva de crédito vive em `credit_reserved`; retenção de disputa vive no status `HELD` da agenda. Só movimento efetivo de valor vai para o ledger.
-- Saldo negativo permitido apenas em contas `SYSTEM` e em `MERCHANT` por `CHARGEBACK_CLAWBACK`/`REFUND` após repasse. O negativo do lojista é amortizado pelos próximos repasses, que são creditados normalmente na conta (ADR 025).
+- Saldo negativo permitido apenas em contas `SYSTEM` e em `MERCHANT` por `CHARGEBACK_CLAWBACK`, `CHARGEBACK_FEE` ou `REFUND` após repasse (ADR 034). O negativo do lojista é amortizado pelos próximos repasses, que são creditados normalmente na conta (ADR 025).
 - Lançamento referencia `transaction_id` ou, só no Pix sem cobrança conhecida, `pix_receipt_id` (exatamente um dos dois). `CHECKING` nunca negativa; `credit_used + credit_reserved ≤ credit_limit` sempre.
 
 | Evento | Débito | Crédito |

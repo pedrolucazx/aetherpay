@@ -14,20 +14,27 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+
+import dev.pedrolucazx.aetherpay.accounting.repository.AccountMapper;
+import dev.pedrolucazx.aetherpay.accounting.repository.BalanceMapper;
+import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 class AetherpayApplicationTests {
-
 	@Autowired Environment environment;
 	@Autowired MockMvc mockMvc;
+
+	@MockitoBean AccountMapper accountMapper;
+	@MockitoBean BalanceMapper balanceMapper;
+	@MockitoBean LedgerMapper ledgerMapper;
 
 	@Test
 	void contextLoads() {
 	}
 
-	/** TA-5: o perfil de teste soma ao application.properties principal, nao o sombreia. */
 	@Test
 	void mainConfigIsLoadedAlongsideTestProfile() {
 		assertThat(environment.getActiveProfiles()).contains("test");
@@ -35,7 +42,6 @@ class AetherpayApplicationTests {
 		assertThat(environment.getProperty("springdoc.api-docs.enabled")).isEqualTo("true");
 	}
 
-	/** SF-4/SF-5: sem senha default no codigo; .env local e opcional e carregado pelo Boot. */
 	@Test
 	void mainConfigHasNoPasswordDefaultAndImportsOptionalDotEnv() throws IOException {
 		var main = PropertiesLoaderUtils.loadProperties(new ClassPathResource("application.properties"));

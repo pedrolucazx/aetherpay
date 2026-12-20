@@ -116,4 +116,3 @@ Spec §9 (v1.2). A lista completa, com o motivo de cada item, está em [`ESCOPO.
 ## Ainda em aberto (não bloqueia o produto)
 
 - Endpoints de negócio (autorizar, capturar, estornar, disputar, criar cobrança Pix): cada um é definido na spec da feature (`specs/00X`), seguindo `docs/API.md`.
-- Formato do corpo de erro (Problem Details?). Decidir na primeira feature que retornar erro.
