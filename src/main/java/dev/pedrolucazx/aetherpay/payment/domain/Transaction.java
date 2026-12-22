@@ -44,6 +44,24 @@ public record Transaction(
 		return transitionTo(TransactionStatus.CAPTURED, null, amountCents, capturedAt);
 	}
 
+	public Transaction decideDebit(boolean buyerActive, boolean merchantActive,
+			long availableBalanceCents, LocalDateTime capturedAt) {
+		if (!buyerActive || !merchantActive) {
+			return reject(PaymentErrorCode.ACCOUNT_NOT_ACTIVE.name());
+		}
+		if (availableBalanceCents < amountCents) {
+			return reject(PaymentErrorCode.INSUFFICIENT_FUNDS_OR_LIMIT.name());
+		}
+		return capture(capturedAt);
+	}
+
+	private Transaction reject(String rejectionCode) {
+		if (rejectionCode == null || rejectionCode.isBlank()) {
+			throw new IllegalStateException("Código de recusa obrigatório.");
+		}
+		return transitionTo(TransactionStatus.REJECTED, rejectionCode, 0L, null);
+	}
+
 	private Transaction transitionTo(TransactionStatus nextStatus, String nextRejectionCode,
 			long nextCapturedAmountCents, LocalDateTime nextCapturedAt) {
 		if (!status.canTransitionTo(nextStatus)) {

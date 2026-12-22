@@ -44,4 +44,39 @@ class TransactionTest {
 				.isInstanceOf(IllegalStateException.class);
 		assertThat(captured.capturedAt()).isEqualTo(capturedAt);
 	}
+
+	@Test
+	void decisaoDebitoVerificaStatusAntesDoSaldoECapturaQuandoSaldoIgual() {
+		LocalDateTime now = LocalDateTime.of(2026, 12, 22, 12, 0, 0);
+		Transaction tx = Transaction.initiate(
+				"tx-uuid-4", "key-4", 10L, 20L, PaymentMethod.DEBIT_CARD, 1, 2000L);
+
+		Transaction buyerInactive = tx.decideDebit(false, true, 5000L, now);
+		assertThat(buyerInactive.status()).isEqualTo(TransactionStatus.REJECTED);
+		assertThat(buyerInactive.rejectionCode()).isEqualTo("ACCOUNT_NOT_ACTIVE");
+		assertThat(buyerInactive.capturedAmountCents()).isZero();
+		assertThat(buyerInactive.capturedAt()).isNull();
+
+		Transaction merchantInactive = tx.decideDebit(true, false, 5000L, now);
+		assertThat(merchantInactive.status()).isEqualTo(TransactionStatus.REJECTED);
+		assertThat(merchantInactive.rejectionCode()).isEqualTo("ACCOUNT_NOT_ACTIVE");
+		assertThat(merchantInactive.capturedAmountCents()).isZero();
+		assertThat(merchantInactive.capturedAt()).isNull();
+
+		Transaction bothProblems = tx.decideDebit(false, true, 100L, now);
+		assertThat(bothProblems.status()).isEqualTo(TransactionStatus.REJECTED);
+		assertThat(bothProblems.rejectionCode()).isEqualTo("ACCOUNT_NOT_ACTIVE");
+
+		Transaction insufficient = tx.decideDebit(true, true, 1999L, now);
+		assertThat(insufficient.status()).isEqualTo(TransactionStatus.REJECTED);
+		assertThat(insufficient.rejectionCode()).isEqualTo("INSUFFICIENT_FUNDS_OR_LIMIT");
+		assertThat(insufficient.capturedAmountCents()).isZero();
+		assertThat(insufficient.capturedAt()).isNull();
+
+		Transaction exact = tx.decideDebit(true, true, 2000L, now);
+		assertThat(exact.status()).isEqualTo(TransactionStatus.CAPTURED);
+		assertThat(exact.rejectionCode()).isNull();
+		assertThat(exact.capturedAmountCents()).isEqualTo(2000L);
+		assertThat(exact.capturedAt()).isEqualTo(now);
+	}
 }

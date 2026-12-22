@@ -9,12 +9,14 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import dev.pedrolucazx.aetherpay.accounting.service.BalanceView;
 import dev.pedrolucazx.aetherpay.accounting.service.EntryType;
 import dev.pedrolucazx.aetherpay.accounting.service.OperationType;
 import dev.pedrolucazx.aetherpay.accounting.service.PostingCommand;
 import dev.pedrolucazx.aetherpay.accounting.service.PostingService;
 import dev.pedrolucazx.aetherpay.infrastructure.service.OutboxService;
 import dev.pedrolucazx.aetherpay.payment.domain.Transaction;
+import dev.pedrolucazx.aetherpay.payment.domain.TransactionStatus;
 import dev.pedrolucazx.aetherpay.payment.repository.TransactionMapper;
 
 @Service
@@ -31,12 +33,16 @@ public class DebitCaptureService {
 	}
 
 	@Transactional
-	public Transaction execute(PayCommand command, long buyerAccountId, long merchantAccountId,
-			long acquirerClearingAccountId) {
-		postingService.lockBalances(List.of(buyerAccountId, acquirerClearingAccountId));
+	public Transaction execute(PayCommand command, long buyerAccountId, boolean buyerActive,
+			long merchantAccountId, boolean merchantActive, long acquirerClearingAccountId) {
+		List<BalanceView> locked = postingService.lockBalances(List.of(buyerAccountId, acquirerClearingAccountId));
+		BalanceView buyerBalance = locked.stream()
+				.filter(balance -> balance.accountId() == buyerAccountId)
+				.findFirst()
+				.orElseThrow(() -> new IllegalStateException("Registro de saldo ausente para conta " + buyerAccountId));
 
-		LocalDateTime capturedAt = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
-		Transaction captured = Transaction.initiate(
+		LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.SECONDS);
+		Transaction decided = Transaction.initiate(
 				UUID.randomUUID().toString(),
 				command.idempotencyKey(),
 				buyerAccountId,
@@ -44,9 +50,9 @@ public class DebitCaptureService {
 				command.paymentMethod(),
 				command.installments(),
 				command.amountCents())
-				.capture(capturedAt);
+				.decideDebit(buyerActive, merchantActive, buyerBalance.availableBalanceCents(), now);
 
-		int inserted = transactionMapper.insert(captured);
+		int inserted = transactionMapper.insert(decided);
 		if (inserted != 1) {
 			throw new IllegalStateException("Inserção de transação afetou " + inserted + " linhas.");
 		}
@@ -55,24 +61,26 @@ public class DebitCaptureService {
 			throw new IllegalStateException("Transação não encontrada após inserção.");
 		}
 
-		String eventId = "capture-" + saved.transactionUuid();
-		postingService.post(new PostingCommand(
-				eventId,
-				"Captura débito",
-				saved.id(),
-				null,
-				List.of(
-						new PostingCommand.Leg("debit", buyerAccountId, EntryType.DEBIT,
-								saved.capturedAmountCents(), OperationType.PURCHASE_CAPTURE),
-						new PostingCommand.Leg("credit", acquirerClearingAccountId, EntryType.CREDIT,
-								saved.capturedAmountCents(), OperationType.PURCHASE_CAPTURE))));
+		if (saved.status() == TransactionStatus.CAPTURED) {
+			String eventId = "capture-" + saved.transactionUuid();
+			postingService.post(new PostingCommand(
+					eventId,
+					"Captura débito",
+					saved.id(),
+					null,
+					List.of(
+							new PostingCommand.Leg("debit", buyerAccountId, EntryType.DEBIT,
+									saved.capturedAmountCents(), OperationType.PURCHASE_CAPTURE),
+							new PostingCommand.Leg("credit", acquirerClearingAccountId, EntryType.CREDIT,
+									saved.capturedAmountCents(), OperationType.PURCHASE_CAPTURE))));
 
-		outboxService.append(
-				eventId,
-				"TRANSACTION",
-				saved.transactionUuid(),
-				"PaymentCapturedEvent",
-				PaymentCapturedEvent.from(eventId, saved, command.buyerAccountId(), command.merchantAccountId()));
+			outboxService.append(
+					eventId,
+					"TRANSACTION",
+					saved.transactionUuid(),
+					"PaymentCapturedEvent",
+					PaymentCapturedEvent.from(eventId, saved, command.buyerAccountId(), command.merchantAccountId()));
+		}
 
 		return saved;
 	}

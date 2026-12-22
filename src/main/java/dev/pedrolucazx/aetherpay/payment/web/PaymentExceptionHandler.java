@@ -25,11 +25,26 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import dev.pedrolucazx.aetherpay.payment.domain.PaymentErrorCode;
 import dev.pedrolucazx.aetherpay.payment.domain.PaymentException;
+import dev.pedrolucazx.aetherpay.payment.domain.PaymentRejectedException;
 
 @RestControllerAdvice(assignableTypes = PaymentController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class PaymentExceptionHandler {
 	private static final Logger log = LoggerFactory.getLogger(PaymentExceptionHandler.class);
+
+	@ExceptionHandler(PaymentRejectedException.class)
+	public ResponseEntity<ProblemDetail> handleRejected(PaymentRejectedException ex) {
+		ProblemDetail body = ProblemDetail.forStatusAndDetail(
+				HttpStatus.UNPROCESSABLE_CONTENT, detailOf(ex.code()));
+		body.setType(URI.create("about:blank"));
+		body.setTitle(titleOf(ex.code()));
+		body.setProperty("code", ex.code().name());
+		body.setProperty("transactionId", ex.transactionId());
+		body.setProperty("transactionStatus", ex.transactionStatus().name());
+		return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)
+				.contentType(MediaType.APPLICATION_PROBLEM_JSON)
+				.body(body);
+	}
 
 	@ExceptionHandler(PaymentException.class)
 	public ResponseEntity<ProblemDetail> handlePayment(PaymentException ex) {

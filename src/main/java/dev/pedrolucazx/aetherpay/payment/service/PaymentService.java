@@ -12,7 +12,9 @@ import dev.pedrolucazx.aetherpay.accounting.service.AccountService;
 import dev.pedrolucazx.aetherpay.accounting.service.SystemCode;
 import dev.pedrolucazx.aetherpay.payment.domain.PaymentErrorCode;
 import dev.pedrolucazx.aetherpay.payment.domain.PaymentException;
+import dev.pedrolucazx.aetherpay.payment.domain.PaymentRejectedException;
 import dev.pedrolucazx.aetherpay.payment.domain.Transaction;
+import dev.pedrolucazx.aetherpay.payment.domain.TransactionStatus;
 
 @Service
 public class PaymentService {
@@ -42,7 +44,20 @@ public class PaymentService {
 
 		long acquirerClearingId = accountService.systemAccountId(SystemCode.ACQUIRER_CLEARING);
 		Transaction result = debitCaptureService.execute(
-				command, buyer.accountId(), merchant.accountId(), acquirerClearingId);
+				command,
+				buyer.accountId(),
+				buyer.active(),
+				merchant.accountId(),
+				merchant.active(),
+				acquirerClearingId);
+
+		if (result.status() == TransactionStatus.REJECTED) {
+			PaymentErrorCode code = PaymentErrorCode.valueOf(result.rejectionCode());
+			log.info("Pagamento recusado: transactionId={}, status={}, code={}",
+					result.transactionUuid(), result.status(), code);
+			throw new PaymentRejectedException(code, result.transactionUuid(), result.status());
+		}
+
 		log.info("Pagamento processado: transactionId={}, status={}",
 				result.transactionUuid(), result.status());
 		return result;

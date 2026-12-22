@@ -27,6 +27,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import dev.pedrolucazx.aetherpay.accounting.MySqlIntegrationIT;
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountKind;
+import dev.pedrolucazx.aetherpay.accounting.domain.AccountStatus;
 import dev.pedrolucazx.aetherpay.accounting.domain.SystemCode;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -241,6 +242,133 @@ class DebitPaymentIT extends MySqlIntegrationIT {
 		assertThat(countTransactionsByKey(key)).isZero();
 		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(2000L);
 		assertThat(ledgerMapper.findPage(buyerId, 100, 0)).hasSize(1);
+	}
+
+	@Test
+	void c2_2_recusaPorSaldoInsuficienteDepoisCapturaComChaveNovaSemAlterarRecusada(CapturedOutput output)
+			throws Exception {
+		long buyerId = newAccount(AccountKind.CHECKING);
+		creditChecking(buyerId, 2000L);
+		long merchantId = newAccount(AccountKind.MERCHANT);
+		long clearingId = systemAccountId(SystemCode.ACQUIRER_CLEARING);
+		long clearingBefore = balanceMapper.findByAccountId(clearingId).availableCents();
+		String buyerExt = externalIdOf(buyerId);
+		String merchantExt = externalIdOf(merchantId);
+
+		String rejectedKey = "c22-reject-" + UUID.randomUUID();
+		MvcResult rejectResult = mockMvc.perform(post("/payments")
+				.header("Idempotency-Key", rejectedKey)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"buyerAccountId":"%s","merchantAccountId":"%s","amountCents":2500,"paymentMethod":"DEBIT_CARD"}
+						""".formatted(buyerExt, merchantExt)))
+				.andReturn();
+
+		assertThat(rejectResult.getResponse().getStatus()).isEqualTo(422);
+		assertThat(rejectResult.getResponse().getContentType()).contains("application/problem+json");
+		JsonNode rejectJson = jsonMapper.readTree(rejectResult.getResponse().getContentAsString());
+		String rejectedTxUuid = rejectJson.get("transactionId").asString();
+		assertThat(UUID.fromString(rejectedTxUuid)).isNotNull();
+		assertThat(rejectJson.get("code").asString()).isEqualTo("INSUFFICIENT_FUNDS_OR_LIMIT");
+		assertThat(rejectJson.get("transactionStatus").asString()).isEqualTo("REJECTED");
+
+		assertRejectedRow(rejectedKey, rejectedTxUuid, "INSUFFICIENT_FUNDS_OR_LIMIT", 2500L);
+		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(2000L);
+		assertThat(balanceMapper.findByAccountId(clearingId).availableCents()).isEqualTo(clearingBefore);
+		assertThat(ledgerMapper.findPage(buyerId, 100, 0)).hasSize(1);
+		assertThat(countOutboxByAggregateId(rejectedTxUuid)).isZero();
+
+		String logs = output.getOut() + output.getErr();
+		assertThat(logs).contains(rejectedTxUuid).contains("REJECTED").contains("INSUFFICIENT_FUNDS_OR_LIMIT");
+		assertThat(logs).doesNotContain(rejectedKey);
+
+		String captureKey = "c22-ok-" + UUID.randomUUID();
+		MvcResult captureResult = mockMvc.perform(post("/payments")
+				.header("Idempotency-Key", captureKey)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"buyerAccountId":"%s","merchantAccountId":"%s","amountCents":2000,"paymentMethod":"DEBIT_CARD"}
+						""".formatted(buyerExt, merchantExt)))
+				.andReturn();
+
+		assertThat(captureResult.getResponse().getStatus()).isEqualTo(201);
+		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isZero();
+		assertRejectedRow(rejectedKey, rejectedTxUuid, "INSUFFICIENT_FUNDS_OR_LIMIT", 2500L);
+	}
+
+	@Test
+	void contaNaoAtivaDeCompradorOuLojistaRecusaEPrevaleceSobreSaldo() throws Exception {
+		long activeBuyer = newAccount(AccountKind.CHECKING);
+		creditChecking(activeBuyer, 5000L);
+		long activeMerchant = newAccount(AccountKind.MERCHANT);
+		long blockedBuyer = newAccountWithStatus(AccountKind.CHECKING, AccountStatus.BLOCKED);
+		creditChecking(blockedBuyer, 5000L);
+		long suspendedBuyer = newAccountWithStatus(AccountKind.CHECKING, AccountStatus.SUSPENDED);
+		creditChecking(suspendedBuyer, 5000L);
+		long blockedEmptyBuyer = newAccountWithStatus(AccountKind.CHECKING, AccountStatus.BLOCKED);
+		long blockedMerchant = newAccountWithStatus(AccountKind.MERCHANT, AccountStatus.BLOCKED);
+		long suspendedMerchant = newAccountWithStatus(AccountKind.MERCHANT, AccountStatus.SUSPENDED);
+
+		assertAccountNotActiveRejected(blockedBuyer, activeMerchant, 1000L, 5000L);
+		assertAccountNotActiveRejected(suspendedBuyer, activeMerchant, 1000L, 5000L);
+		assertAccountNotActiveRejected(activeBuyer, blockedMerchant, 1000L, 5000L);
+		assertAccountNotActiveRejected(activeBuyer, suspendedMerchant, 1000L, 5000L);
+		assertAccountNotActiveRejected(blockedEmptyBuyer, activeMerchant, 1000L, 0L);
+	}
+
+	private void assertAccountNotActiveRejected(long buyerId, long merchantId, long amountCents,
+			long expectedBuyerBalance) throws Exception {
+		String key = "inactive-" + UUID.randomUUID();
+		MvcResult result = mockMvc.perform(post("/payments")
+				.header("Idempotency-Key", key)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"buyerAccountId":"%s","merchantAccountId":"%s","amountCents":%d,"paymentMethod":"DEBIT_CARD"}
+						""".formatted(externalIdOf(buyerId), externalIdOf(merchantId), amountCents)))
+				.andReturn();
+
+		assertThat(result.getResponse().getStatus()).isEqualTo(422);
+		String raw = result.getResponse().getContentAsString();
+		assertThat(raw).doesNotContain("comprador", "lojista");
+		JsonNode json = jsonMapper.readTree(raw);
+		String txUuid = json.get("transactionId").asString();
+		assertThat(json.get("code").asString()).isEqualTo("ACCOUNT_NOT_ACTIVE");
+		assertThat(json.get("transactionStatus").asString()).isEqualTo("REJECTED");
+		assertRejectedRow(key, txUuid, "ACCOUNT_NOT_ACTIVE", amountCents);
+		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(expectedBuyerBalance);
+		assertThat(countOutboxByAggregateId(txUuid)).isZero();
+	}
+
+	private void assertRejectedRow(String key, String expectedUuid, String expectedCode, long expectedAmount)
+			throws Exception {
+		try (Connection connection = dataSource.getConnection();
+				PreparedStatement ps = connection.prepareStatement(
+						"SELECT transaction_uuid, status, rejection_code, amount_cents, captured_amount_cents, "
+								+ "captured_at FROM transactions WHERE idempotency_key = ?")) {
+			ps.setString(1, key);
+			try (ResultSet rs = ps.executeQuery()) {
+				assertThat(rs.next()).isTrue();
+				assertThat(rs.getString("transaction_uuid")).isEqualTo(expectedUuid);
+				assertThat(rs.getString("status")).isEqualTo("REJECTED");
+				assertThat(rs.getString("rejection_code")).isEqualTo(expectedCode);
+				assertThat(rs.getLong("amount_cents")).isEqualTo(expectedAmount);
+				assertThat(rs.getLong("captured_amount_cents")).isZero();
+				assertThat(rs.getTimestamp("captured_at")).isNull();
+				assertThat(rs.next()).isFalse();
+			}
+		}
+	}
+
+	private int countOutboxByAggregateId(String aggregateId) throws Exception {
+		try (Connection connection = dataSource.getConnection();
+				PreparedStatement ps = connection.prepareStatement(
+						"SELECT COUNT(*) FROM transactional_outbox WHERE aggregate_id = ?")) {
+			ps.setString(1, aggregateId);
+			try (ResultSet rs = ps.executeQuery()) {
+				assertThat(rs.next()).isTrue();
+				return rs.getInt(1);
+			}
+		}
 	}
 
 	private void assertErrorWithoutTransaction(String buyerExt, String merchantExt, int expectedStatus,

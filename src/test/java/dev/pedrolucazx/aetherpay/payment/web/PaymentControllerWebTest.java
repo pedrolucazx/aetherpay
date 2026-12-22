@@ -35,7 +35,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.CannotCreateTransactionException;
 
+import dev.pedrolucazx.aetherpay.payment.domain.PaymentErrorCode;
 import dev.pedrolucazx.aetherpay.payment.domain.PaymentMethod;
+import dev.pedrolucazx.aetherpay.payment.domain.PaymentRejectedException;
 import dev.pedrolucazx.aetherpay.payment.domain.Transaction;
 import dev.pedrolucazx.aetherpay.payment.domain.TransactionStatus;
 import dev.pedrolucazx.aetherpay.payment.service.PayCommand;
@@ -70,7 +72,7 @@ class PaymentControllerWebTest {
 		String body = result.getResponse().getContentAsString();
 		assertThat(body).contains("\"code\":\"" + code + "\"");
 		assertThat(body).contains("\"status\":" + status);
-		assertThat(body).doesNotContain("SQL", "Exception", "java.", "at dev.pedrolucazx");
+		assertThat(body).doesNotContain("transactionId", "SQL", "Exception", "java.", "at dev.pedrolucazx");
 	}
 
 	@Test
@@ -222,5 +224,34 @@ class PaymentControllerWebTest {
 
 		assertProblem(dupResult, 500, "INTERNAL_ERROR");
 		assertThat(output.getOut() + output.getErr()).doesNotContain(secretKey);
+	}
+
+	@Test
+	void recusaRetorna422ComTransactionIdETransactionStatusDoContrato() throws Exception {
+		String txId = "5e0c2a0e-3a57-4b0e-8d0b-5a3f0c9d7e21";
+		for (PaymentErrorCode code : List.of(
+				PaymentErrorCode.INSUFFICIENT_FUNDS_OR_LIMIT,
+				PaymentErrorCode.ACCOUNT_NOT_ACTIVE)) {
+			doThrow(new PaymentRejectedException(code, txId, TransactionStatus.REJECTED))
+					.when(paymentService).pay(any());
+
+			MvcResult result = mockMvc.perform(post("/payments")
+					.header("Idempotency-Key", "k-reject-" + code.name())
+					.contentType(MediaType.APPLICATION_JSON)
+					.content("""
+							{"buyerAccountId":"b","merchantAccountId":"m","amountCents":2500,"paymentMethod":"DEBIT_CARD"}
+							"""))
+					.andExpect(status().isUnprocessableContent())
+					.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+					.andExpect(jsonPath("$.title").isNotEmpty())
+					.andExpect(jsonPath("$.detail").isNotEmpty())
+					.andExpect(jsonPath("$.code").value(code.name()))
+					.andExpect(jsonPath("$.transactionId").value(txId))
+					.andExpect(jsonPath("$.transactionStatus").value("REJECTED"))
+					.andReturn();
+
+			assertThat(result.getResponse().getContentAsString())
+					.doesNotContain("SQL", "Exception", "java.", "at dev.pedrolucazx");
+		}
 	}
 }

@@ -138,21 +138,21 @@
 
 ### Tests for User Story 2 (escrever primeiro; devem FALHAR)
 
-- [ ] T027 [US2] Estender `src/test/java/dev/pedrolucazx/aetherpay/payment/DebitPaymentIT.java` e registrar o RED:
+- [X] T027 [US2] Estender `src/test/java/dev/pedrolucazx/aetherpay/payment/DebitPaymentIT.java` e registrar o RED:
   - **C2.2 completo, o menor teste que falha da issue**: saldo 2000; 2500 → `422 INSUFFICIENT_FUNDS_OR_LIMIT` com `transactionId` e `transactionStatus: REJECTED`, linha com `rejection_code` e `captured_amount_cents = 0`, saldo 2000, zero ledger e zero outbox; depois 2000 com chave nova → `CAPTURED` e a linha recusada não muda (US2-1, US2-2, US2-4, SC-002);
   - comprador `BLOCKED` e `SUSPENDED` com saldo, e lojista `BLOCKED` e `SUSPENDED` → `422 ACCOUNT_NOT_ACTIVE`, `REJECTED`, nada se move (US2-3);
   - comprador `BLOCKED` e sem saldo → `ACCOUNT_NOT_ACTIVE` (FR-006);
   - o log da recusa traz uuid, estado e código, sem a chave (FR-023).
-- [ ] T028 [P] [US2] Estender `src/test/java/dev/pedrolucazx/aetherpay/payment/domain/TransactionTest.java` e registrar o RED da decisão do débito: comprador ou lojista não ativo → `ACCOUNT_NOT_ACTIVE`; `available < amount` → `INSUFFICIENT_FUNDS_OR_LIMIT`; os dois juntos → `ACCOUNT_NOT_ACTIVE`; `available == amount` → `CAPTURED`; recusa tem `capturedAmountCents = 0` e `capturedAt` nulo.
-- [ ] T029 [P] [US2] Estender `src/test/java/dev/pedrolucazx/aetherpay/payment/web/PaymentControllerWebTest.java` e registrar o RED: `PaymentRejectedException` com cada motivo → `422` com `title`, `detail`, `code`, `transactionId` e `transactionStatus` do contrato; nenhum outro erro traz `transactionId`.
+- [X] T028 [P] [US2] Estender `src/test/java/dev/pedrolucazx/aetherpay/payment/domain/TransactionTest.java` e registrar o RED da decisão do débito: comprador ou lojista não ativo → `ACCOUNT_NOT_ACTIVE`; `available < amount` → `INSUFFICIENT_FUNDS_OR_LIMIT`; os dois juntos → `ACCOUNT_NOT_ACTIVE`; `available == amount` → `CAPTURED`; recusa tem `capturedAmountCents = 0` e `capturedAt` nulo.
+- [X] T029 [P] [US2] Estender `src/test/java/dev/pedrolucazx/aetherpay/payment/web/PaymentControllerWebTest.java` e registrar o RED: `PaymentRejectedException` com cada motivo → `422` com `title`, `detail`, `code`, `transactionId` e `transactionStatus` do contrato; nenhum outro erro traz `transactionId`.
 
 ### Implementation for User Story 2
 
-- [ ] T030 [US2] Acrescentar a decisão do débito a `src/main/java/dev/pedrolucazx/aetherpay/payment/domain/Transaction.java`, nesta ordem: status das contas → saldo → captura; `INITIATED → REJECTED` passa pelo mesmo método de mudança de estado. Deixa T028 verde.
-- [ ] T031 [US2] Criar `src/main/java/dev/pedrolucazx/aetherpay/payment/domain/PaymentRejectedException.java` (estende `PaymentException`; leva uuid e estado) e tratá-la em `src/main/java/dev/pedrolucazx/aetherpay/payment/web/PaymentExceptionHandler.java`, com as propriedades `transactionId` e `transactionStatus`. Deixa T029 verde.
-- [ ] T032 [US2] Alterar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/DebitCaptureService.java`: `execute` passa a receber se cada conta está ativa (ajustar a chamada em `src/main/java/dev/pedrolucazx/aetherpay/payment/service/PaymentService.java`) e decide com esses status e o saldo devolvido por `lockBalances`; `REJECTED` grava só a transação e **retorna** normalmente, para o commit ocorrer. Lançar exceção ali apagaria a linha. Nenhuma regra de negócio desfaz a transação depois do `INSERT` (ADR 035).
-- [ ] T033 [US2] Alterar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/PaymentService.java`: **depois do commit**, logar uuid, estado e código e lançar `PaymentRejectedException` se o resultado for `REJECTED`. Deixa T027 verde.
-- [ ] T034 [US2] Rodar `./mvnw verify` e gravar RED/GREEN de T027–T029 em `specs/003-debit-payment/review.md`.
+- [X] T030 [US2] Acrescentar a decisão do débito a `src/main/java/dev/pedrolucazx/aetherpay/payment/domain/Transaction.java`, nesta ordem: status das contas → saldo → captura; `INITIATED → REJECTED` passa pelo mesmo método de mudança de estado. Deixa T028 verde.
+- [X] T031 [US2] Criar `src/main/java/dev/pedrolucazx/aetherpay/payment/domain/PaymentRejectedException.java` (estende `PaymentException`; leva uuid e estado) e tratá-la em `src/main/java/dev/pedrolucazx/aetherpay/payment/web/PaymentExceptionHandler.java`, com as propriedades `transactionId` e `transactionStatus`. Deixa T029 verde.
+- [X] T032 [US2] Alterar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/DebitCaptureService.java`: `execute` passa a receber se cada conta está ativa (ajustar a chamada em `src/main/java/dev/pedrolucazx/aetherpay/payment/service/PaymentService.java`) e decide com esses status e o saldo devolvido por `lockBalances`; `REJECTED` grava só a transação e **retorna** normalmente, para o commit ocorrer. Lançar exceção ali apagaria a linha. Nenhuma regra de negócio desfaz a transação depois do `INSERT` (ADR 035).
+- [X] T033 [US2] Alterar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/PaymentService.java`: **depois do commit**, logar uuid, estado e código e lançar `PaymentRejectedException` se o resultado for `REJECTED`. Deixa T027 verde.
+- [X] T034 [US2] Rodar `./mvnw verify` e gravar RED/GREEN de T027–T029 em `specs/003-debit-payment/review.md`.
 
 **Checkpoint**: MVP (US1 + US2) completo e testável.
 
