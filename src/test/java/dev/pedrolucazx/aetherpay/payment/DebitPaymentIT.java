@@ -95,7 +95,7 @@ class DebitPaymentIT extends MySqlIntegrationIT {
 		assertThat(json.get("amountCents").asLong()).isEqualTo(2000L);
 		assertThat(json.get("capturedAmountCents").asLong()).isEqualTo(2000L);
 		Instant capturedAt = Instant.parse(json.get("capturedAt").asText());
-		assertThat(capturedAt).isNotNull();
+		assertThat(capturedAt).isBetween(Instant.now().minusSeconds(60), Instant.now().plusSeconds(5));
 
 		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isZero();
 		assertThat(balanceMapper.findByAccountId(merchantId).availableCents()).isZero();
@@ -179,7 +179,7 @@ class DebitPaymentIT extends MySqlIntegrationIT {
 
 		String logs = output.getOut() + output.getErr();
 		assertThat(logs).contains(txUuid).contains("CAPTURED");
-		assertThat(logs).doesNotContain(key).doesNotContain("\"buyerAccountId\"");
+		assertThat(logs).doesNotContain(key, buyerExt, merchantExt);
 	}
 
 	@Test
@@ -280,7 +280,7 @@ class DebitPaymentIT extends MySqlIntegrationIT {
 
 		String logs = output.getOut() + output.getErr();
 		assertThat(logs).contains(rejectedTxUuid).contains("REJECTED").contains("INSUFFICIENT_FUNDS_OR_LIMIT");
-		assertThat(logs).doesNotContain(rejectedKey);
+		assertThat(logs).doesNotContain(rejectedKey, buyerExt, merchantExt);
 
 		String captureKey = "c22-ok-" + UUID.randomUUID();
 		MvcResult captureResult = mockMvc.perform(post("/payments")
@@ -384,7 +384,9 @@ class DebitPaymentIT extends MySqlIntegrationIT {
 
 		assertThat(result.getResponse().getStatus()).isEqualTo(expectedStatus);
 		assertThat(result.getResponse().getContentType()).contains("application/problem+json");
-		assertThat(result.getResponse().getContentAsString()).contains("\"code\":\"" + expectedCode + "\"");
+		assertThat(result.getResponse().getContentAsString())
+				.contains("\"code\":\"" + expectedCode + "\"")
+				.doesNotContain("transactionId", "transactionStatus");
 		assertThat(countTransactionsByKey(key)).isZero();
 	}
 

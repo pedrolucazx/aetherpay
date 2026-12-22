@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.core.env.Environment;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -34,6 +35,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.UnexpectedRollbackException;
 
 import dev.pedrolucazx.aetherpay.payment.domain.PaymentErrorCode;
 import dev.pedrolucazx.aetherpay.payment.domain.PaymentMethod;
@@ -47,6 +50,8 @@ import dev.pedrolucazx.aetherpay.payment.service.PaymentService;
 @ExtendWith(OutputCaptureExtension.class)
 class PaymentControllerWebTest {
 	@Autowired MockMvc mockMvc;
+
+	@Autowired Environment environment;
 
 	@MockitoBean PaymentService paymentService;
 
@@ -156,6 +161,10 @@ class PaymentControllerWebTest {
 				"{\"buyerAccountId\":\"b\",\"merchantAccountId\":\"m\",\"amountCents\":100,\"paymentMethod\":\"CREDIT_CARD\"}",
 				"{\"buyerAccountId\":\"b\",\"merchantAccountId\":\"m\",\"amountCents\":100,\"paymentMethod\":\"BOLETO\"}",
 				"{\"buyerAccountId\":\"b\",\"merchantAccountId\":\"m\",\"amountCents\":100,\"paymentMethod\":\"DEBIT_CARD\",\"installments\":2}",
+				"{\"buyerAccountId\":\"b\",\"merchantAccountId\":\"m\",\"amountCents\":100,\"paymentMethod\":2}",
+				"{\"buyerAccountId\":\"b\",\"merchantAccountId\":\"m\",\"amountCents\":100,\"paymentMethod\":\"2\"}",
+				"{\"buyerAccountId\":\"b\",\"merchantAccountId\":\"m\",\"amountCents\":\"100\",\"paymentMethod\":\"DEBIT_CARD\"}",
+				"{\"buyerAccountId\":\"b\",\"merchantAccountId\":\"m\",\"amountCents\":100,\"paymentMethod\":\"DEBIT_CARD\",\"installments\":\"\"}",
 				"{\"buyerAccountId\":")) {
 			MvcResult result = mockMvc.perform(post("/payments")
 					.header("Idempotency-Key", "valid-key")
@@ -169,12 +178,33 @@ class PaymentControllerWebTest {
 	}
 
 	@Test
+	void acceptIncompativelRetorna406SemProcessarPagamento() throws Exception {
+		mockMvc.perform(post("/payments")
+				.header("Idempotency-Key", "k-406")
+				.accept(MediaType.TEXT_PLAIN)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("""
+						{"buyerAccountId":"b","merchantAccountId":"m","amountCents":100,"paymentMethod":"DEBIT_CARD"}
+						"""))
+				.andExpect(status().isNotAcceptable());
+
+		verifyNoInteractions(paymentService);
+	}
+
+	@Test
+	void logDeExcecaoResolvidaFicaDesligadoParaNaoExporOCorpo() {
+		// devtools liga esta propriedade em spring-boot:run; o valor explícito prevalece
+		assertThat(environment.getProperty("spring.mvc.log-resolved-exception")).isEqualTo("false");
+	}
+
+	@Test
 	void falhasTransitoriasRetornam503ServiceUnavailable() throws Exception {
 		List<RuntimeException> transients = List.of(
 				new CannotAcquireLockException("Lock wait timeout exceeded"),
 				new DataAccessResourceFailureException("Connection refused"),
 				new RecoverableDataAccessException("Communications link failure"),
 				new CannotCreateTransactionException("Could not open JDBC Connection"),
+				new TransactionSystemException("JDBC rollback failed", new SQLException("Connection is closed")),
 				new MyBatisSystemException(new CannotGetJdbcConnectionException("Pool exhausted", new SQLException())));
 
 		for (RuntimeException ex : transients) {
@@ -195,6 +225,7 @@ class PaymentControllerWebTest {
 		List<RuntimeException> internals = List.of(
 				new DataIntegrityViolationException("constraint violation"),
 				new DataAccessException("generic data error") { },
+				new UnexpectedRollbackException("rollback-only"),
 				new IllegalStateException("estado inconsistente"));
 
 		for (RuntimeException ex : internals) {
@@ -232,6 +263,7 @@ class PaymentControllerWebTest {
 		for (PaymentErrorCode code : List.of(
 				PaymentErrorCode.INSUFFICIENT_FUNDS_OR_LIMIT,
 				PaymentErrorCode.ACCOUNT_NOT_ACTIVE)) {
+			boolean insufficient = code == PaymentErrorCode.INSUFFICIENT_FUNDS_OR_LIMIT;
 			doThrow(new PaymentRejectedException(code, txId, TransactionStatus.REJECTED))
 					.when(paymentService).pay(any());
 
@@ -243,8 +275,11 @@ class PaymentControllerWebTest {
 							"""))
 					.andExpect(status().isUnprocessableContent())
 					.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-					.andExpect(jsonPath("$.title").isNotEmpty())
-					.andExpect(jsonPath("$.detail").isNotEmpty())
+					.andExpect(jsonPath("$.title").value(
+							insufficient ? "Saldo ou limite insuficiente" : "Conta não ativa"))
+					.andExpect(jsonPath("$.detail").value(insufficient
+							? "Pagamento recusado: saldo insuficiente."
+							: "Pagamento recusado: conta não ativa."))
 					.andExpect(jsonPath("$.code").value(code.name()))
 					.andExpect(jsonPath("$.transactionId").value(txId))
 					.andExpect(jsonPath("$.transactionStatus").value("REJECTED"))

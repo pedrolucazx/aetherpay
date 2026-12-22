@@ -18,6 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -73,13 +74,15 @@ public class PaymentExceptionHandler {
 		return problem(HttpStatus.INTERNAL_SERVER_ERROR, PaymentErrorCode.INTERNAL_ERROR);
 	}
 
+	// Conexão perdida: o rollback também falha e TransactionSystemException substitui a causa original.
 	private static boolean isTransient(Throwable ex) {
 		Throwable current = ex;
 		while (current != null) {
 			if (current instanceof TransientDataAccessException
 					|| current instanceof RecoverableDataAccessException
 					|| current instanceof DataAccessResourceFailureException
-					|| current instanceof CannotCreateTransactionException) {
+					|| current instanceof CannotCreateTransactionException
+					|| current instanceof TransactionSystemException) {
 				return true;
 			}
 			current = current.getCause();

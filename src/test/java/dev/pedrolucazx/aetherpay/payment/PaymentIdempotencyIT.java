@@ -233,7 +233,9 @@ class PaymentIdempotencyIT extends MySqlIntegrationIT {
 		MvcResult result = postPayment(key, body);
 		assertThat(result.getResponse().getStatus()).isEqualTo(409);
 		assertThat(result.getResponse().getContentType()).contains("application/problem+json");
-		assertThat(result.getResponse().getContentAsString()).contains("\"code\":\"IDEMPOTENCY_KEY_CONFLICT\"");
+		assertThat(result.getResponse().getContentAsString())
+				.contains("\"code\":\"IDEMPOTENCY_KEY_CONFLICT\"")
+				.doesNotContain("transactionId", "transactionStatus");
 	}
 
 	private long singleTransactionIdByKey(String key) throws Exception {

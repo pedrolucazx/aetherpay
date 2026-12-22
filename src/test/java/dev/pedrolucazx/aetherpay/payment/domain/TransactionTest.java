@@ -67,6 +67,10 @@ class TransactionTest {
 		assertThat(bothProblems.status()).isEqualTo(TransactionStatus.REJECTED);
 		assertThat(bothProblems.rejectionCode()).isEqualTo("ACCOUNT_NOT_ACTIVE");
 
+		Transaction merchantInactiveWithoutFunds = tx.decideDebit(true, false, 100L, now);
+		assertThat(merchantInactiveWithoutFunds.status()).isEqualTo(TransactionStatus.REJECTED);
+		assertThat(merchantInactiveWithoutFunds.rejectionCode()).isEqualTo("ACCOUNT_NOT_ACTIVE");
+
 		Transaction insufficient = tx.decideDebit(true, true, 1999L, now);
 		assertThat(insufficient.status()).isEqualTo(TransactionStatus.REJECTED);
 		assertThat(insufficient.rejectionCode()).isEqualTo("INSUFFICIENT_FUNDS_OR_LIMIT");

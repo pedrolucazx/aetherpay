@@ -19,7 +19,10 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -31,13 +34,14 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @AutoConfigureMockMvc
+@ExtendWith(OutputCaptureExtension.class)
 class PaymentConcurrencyIT extends MySqlIntegrationIT {
 	@Autowired MockMvc mockMvc;
 	@Autowired DataSource dataSource;
 	@Autowired JsonMapper jsonMapper;
 
 	@Test
-	void oitoThreadsMesmaChaveSaldoInsuficienteSemDeadlockESem5xx() throws Exception {
+	void oitoThreadsMesmaChaveSaldoInsuficienteSemDeadlockESem5xx(CapturedOutput output) throws Exception {
 		long buyerId = newAccount(AccountKind.CHECKING);
 		creditChecking(buyerId, 1000L);
 		long merchantId = newAccount(AccountKind.MERCHANT);
@@ -57,13 +61,14 @@ class PaymentConcurrencyIT extends MySqlIntegrationIT {
 			assertThat(jsonMapper.readTree(r.getResponse().getContentAsString())).isEqualTo(first);
 		}
 
+		assertThat(output.getAll()).contains(first.get("transactionId").asString()).doesNotContain(key);
 		long txId = singleRejectedTransactionIdByKey(key);
 		assertThat(countLedgerByTransactionId(txId)).isZero();
 		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(1000L);
 	}
 
 	@Test
-	void oitoThreadsMesmaChaveSaldoSuficienteUmUnicoDebito() throws Exception {
+	void oitoThreadsMesmaChaveSaldoSuficienteUmUnicoDebito(CapturedOutput output) throws Exception {
 		long buyerId = newAccount(AccountKind.CHECKING);
 		creditChecking(buyerId, 5000L);
 		long merchantId = newAccount(AccountKind.MERCHANT);
@@ -82,6 +87,7 @@ class PaymentConcurrencyIT extends MySqlIntegrationIT {
 			assertThat(jsonMapper.readTree(r.getResponse().getContentAsString())).isEqualTo(first);
 		}
 
+		assertThat(output.getAll()).contains(first.get("transactionId").asString()).doesNotContain(key);
 		long txId = singleCapturedTransactionIdByKey(key);
 		assertThat(countLedgerByTransactionId(txId)).isEqualTo(2);
 		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(3000L);
@@ -174,8 +180,8 @@ class PaymentConcurrencyIT extends MySqlIntegrationIT {
 				List<Integer> statuses = List.of(r1.getResponse().getStatus(), r2.getResponse().getStatus());
 				assertThat(statuses).as("rodada %d", round).containsExactlyInAnyOrder(201, 422);
 				MvcResult rejected = r1.getResponse().getStatus() == 422 ? r1 : r2;
-				assertThat(rejected.getResponse().getContentAsString())
-						.contains("\"code\":\"INSUFFICIENT_FUNDS_OR_LIMIT\"");
+				String rejectedKey = rejected == r1 ? key1 : key2;
+				assertRegisteredRejection(rejected, rejectedKey);
 			} finally {
 				pool.shutdownNow();
 			}
@@ -199,11 +205,14 @@ class PaymentConcurrencyIT extends MySqlIntegrationIT {
 		CountDownLatch ready = new CountDownLatch(totalRequests);
 		CountDownLatch start = new CountDownLatch(1);
 		List<Future<MvcResult>> futures = new ArrayList<>();
+		List<String> keys = new ArrayList<>();
+		int captured = 0;
 		try {
 			for (int i = 0; i < totalRequests; i++) {
 				long buyerId = buyers[i % buyers.length];
 				long merchantId = (i % 2 == 0) ? merchant1 : merchant2;
 				String key = "multi-" + i + "-" + UUID.randomUUID();
+				keys.add(key);
 				String body = """
 						{"buyerAccountId":"%s","merchantAccountId":"%s","amountCents":1500,"paymentMethod":"DEBIT_CARD"}
 						""".formatted(externalIdOf(buyerId), externalIdOf(merchantId));
@@ -216,10 +225,17 @@ class PaymentConcurrencyIT extends MySqlIntegrationIT {
 			assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
 			start.countDown();
 
-			for (Future<MvcResult> future : futures) {
-				MvcResult result = future.get(30, TimeUnit.SECONDS);
-				assertThat(result.getResponse().getStatus()).isIn(201, 422);
+			for (int i = 0; i < totalRequests; i++) {
+				MvcResult result = futures.get(i).get(30, TimeUnit.SECONDS);
+				if (result.getResponse().getStatus() == 201) {
+					singleCapturedTransactionIdByKey(keys.get(i));
+					captured++;
+				} else {
+					assertThat(result.getResponse().getStatus()).isEqualTo(422);
+					assertRegisteredRejection(result, keys.get(i));
+				}
 			}
+			assertThat(captured).isEqualTo(8);
 		} finally {
 			pool.shutdownNow();
 		}
@@ -312,6 +328,85 @@ class PaymentConcurrencyIT extends MySqlIntegrationIT {
 		assertThat(retryResult.getResponse().getStatus()).isEqualTo(201);
 		singleCapturedTransactionIdByKey(key);
 		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(1000L);
+	}
+
+	@Test
+	void conexaoDerrubadaNoMeioDaTransacaoGera503ERepetirComMesmaChaveCaptura() throws Exception {
+		long buyerId = newAccount(AccountKind.CHECKING);
+		creditChecking(buyerId, 2000L);
+		long merchantId = newAccount(AccountKind.MERCHANT);
+		String key = "killed-" + UUID.randomUUID();
+		String body = """
+				{"buyerAccountId":"%s","merchantAccountId":"%s","amountCents":1000,"paymentMethod":"DEBIT_CARD"}
+				""".formatted(externalIdOf(buyerId), externalIdOf(merchantId));
+
+		ExecutorService pool = Executors.newSingleThreadExecutor();
+		try (Connection holder = dataSource.getConnection()) {
+			holder.setAutoCommit(false);
+			try (PreparedStatement ps = holder.prepareStatement(
+					"SELECT account_id FROM balance_records WHERE account_id = ? FOR UPDATE")) {
+				ps.setLong(1, buyerId);
+				ps.executeQuery();
+			}
+			Future<MvcResult> payment = pool.submit(() -> postPayment(key, body));
+			killConnectionWaitingForLock();
+
+			MvcResult result = payment.get(30, TimeUnit.SECONDS);
+			assertThat(result.getResponse().getContentAsString()).contains("\"code\":\"SERVICE_UNAVAILABLE\"");
+			assertThat(result.getResponse().getStatus()).isEqualTo(503);
+			holder.rollback();
+		} finally {
+			pool.shutdownNow();
+		}
+
+		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(2000L);
+		assertThat(postPayment(key, body).getResponse().getStatus()).isEqualTo(201);
+		singleCapturedTransactionIdByKey(key);
+		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(1000L);
+	}
+
+	private void killConnectionWaitingForLock() throws Exception {
+		long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(2500);
+		try (Connection connection = dataSource.getConnection();
+				Statement st = connection.createStatement()) {
+			while (System.nanoTime() < deadline) {
+				long threadId = 0;
+				try (ResultSet rs = st.executeQuery("SELECT trx_mysql_thread_id "
+						+ "FROM information_schema.innodb_trx WHERE trx_state = 'LOCK WAIT'")) {
+					if (rs.next()) {
+						threadId = rs.getLong(1);
+					}
+				}
+				if (threadId != 0) {
+					st.execute("KILL " + threadId);
+					return;
+				}
+				// o InnoDB só atualiza innodb_trx após 100 ms sem leitura
+				Thread.sleep(200);
+			}
+		}
+		throw new AssertionError("Nenhuma conexão ficou esperando o lock.");
+	}
+
+	private void assertRegisteredRejection(MvcResult result, String key) throws Exception {
+		JsonNode json = jsonMapper.readTree(result.getResponse().getContentAsString());
+		assertThat(json.get("code").asString()).isEqualTo("INSUFFICIENT_FUNDS_OR_LIMIT");
+		assertThat(json.path("transactionStatus").asString("ausente")).isEqualTo("REJECTED");
+		long txId = singleRejectedTransactionIdByKey(key);
+		assertThat(json.get("transactionId").asString()).isEqualTo(uuidOf(txId));
+		assertThat(countLedgerByTransactionId(txId)).isZero();
+	}
+
+	private String uuidOf(long transactionId) throws Exception {
+		try (Connection connection = dataSource.getConnection();
+				PreparedStatement ps = connection.prepareStatement(
+						"SELECT transaction_uuid FROM transactions WHERE id = ?")) {
+			ps.setLong(1, transactionId);
+			try (ResultSet rs = ps.executeQuery()) {
+				assertThat(rs.next()).isTrue();
+				return rs.getString(1);
+			}
+		}
 	}
 
 	private List<MvcResult> runConcurrentSameRequest(int threads, String key, String body) throws Exception {

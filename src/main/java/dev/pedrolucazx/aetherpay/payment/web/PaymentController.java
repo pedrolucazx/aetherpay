@@ -1,6 +1,7 @@
 package dev.pedrolucazx.aetherpay.payment.web;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -24,7 +25,8 @@ public class PaymentController {
 		this.paymentService = paymentService;
 	}
 
-	@PostMapping
+	// produces recusa Accept incompatível antes de pay(), e não depois de capturar
+	@PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
 	@Operation(summary = "Processa um pagamento no débito",
 			description = "Executa pagamento no débito com captura imediata e idempotência por Idempotency-Key.")
 	public ResponseEntity<PaymentResponse> pay(
