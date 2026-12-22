@@ -79,4 +79,18 @@ class TransactionTest {
 		assertThat(exact.capturedAmountCents()).isEqualTo(2000L);
 		assertThat(exact.capturedAt()).isEqualTo(now);
 	}
+
+	@Test
+	void sameContentExigeIgualdadeDeTodosOsCamposDeConteudo() {
+		Transaction tx = Transaction.initiate(
+				"tx-uuid-5", "key-5", 10L, 20L, PaymentMethod.DEBIT_CARD, 1, 2000L);
+
+		assertThat(tx.sameContent(10L, 20L, 2000L, PaymentMethod.DEBIT_CARD, 1)).isTrue();
+		assertThat(tx.sameContent(11L, 20L, 2000L, PaymentMethod.DEBIT_CARD, 1)).isFalse();
+		assertThat(tx.sameContent(10L, 21L, 2000L, PaymentMethod.DEBIT_CARD, 1)).isFalse();
+		assertThat(tx.sameContent(10L, 20L, 2001L, PaymentMethod.DEBIT_CARD, 1)).isFalse();
+		assertThat(tx.sameContent(10L, 20L, 2000L, PaymentMethod.PIX, 1)).isFalse();
+		assertThat(tx.sameContent(10L, 20L, 2000L, PaymentMethod.CREDIT_CARD, 1)).isFalse();
+		assertThat(tx.sameContent(10L, 20L, 2000L, PaymentMethod.DEBIT_CARD, 2)).isFalse();
+	}
 }

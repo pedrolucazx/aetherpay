@@ -168,26 +168,26 @@ US3-5 (sem chave → `400`) já está coberto em T017, porque `idempotency_key` 
 
 ### Tests for User Story 3 (escrever primeiro; devem FALHAR)
 
-- [ ] T035 [P] [US3] Criar `src/test/java/dev/pedrolucazx/aetherpay/payment/PaymentIdempotencyIT.java` (estende `MySqlIntegrationIT`, `@AutoConfigureMockMvc`) e registrar o RED:
+- [X] T035 [P] [US3] Criar `src/test/java/dev/pedrolucazx/aetherpay/payment/PaymentIdempotencyIT.java` (estende `MySqlIntegrationIT`, `@AutoConfigureMockMvc`) e registrar o RED:
   - repetir uma captura → `201` com corpo idêntico; uma transação, um lançamento, um evento e um débito (US3-1);
   - repetir uma recusa depois de a conta receber saldo → `422` com corpo idêntico (US3-2);
   - mesma chave mudando comprador, lojista ou valor → `409 IDEMPOTENCY_KEY_CONFLICT`, sem gravar nada (US3-4, FR-015). Meio e parcelas diferentes dão `400` nesta feature, porque o formato tem precedência;
   - mesma chave com `installments` ausente e depois `1` → repetição, não conflito;
   - chave já usada com conta inexistente ou de tipo errado → `409`; chave já usada com conta em formato inválido → `400` (precedência do FR-009);
   - chave usada em `400` e em `404` continua livre: corrigido o pedido, a mesma chave captura (FR-013).
-- [ ] T036 [P] [US3] Criar `src/test/java/dev/pedrolucazx/aetherpay/payment/PaymentConcurrencyIT.java` (estende `MySqlIntegrationIT`, `@AutoConfigureMockMvc`, threads liberadas juntas por `CountDownLatch`, espera com limite de tempo) e registrar o RED:
+- [X] T036 [P] [US3] Criar `src/test/java/dev/pedrolucazx/aetherpay/payment/PaymentConcurrencyIT.java` (estende `MySqlIntegrationIT`, `@AutoConfigureMockMvc`, threads liberadas juntas por `CountDownLatch`, espera com limite de tempo) e registrar o RED:
   - 8 threads, mesma chave, saldo **insuficiente**: uma linha `REJECTED`, 8 respostas iguais e nenhum 5xx. É o teste do deadlock da research D1;
   - 8 threads, mesma chave, saldo suficiente: 8 respostas iguais, uma transação e um débito (US3-3, SC-003);
   - mesma chave com dois compradores ao mesmo tempo: um resultado e um `409`.
-- [ ] T037 [US3] Estender `src/test/java/dev/pedrolucazx/aetherpay/payment/domain/TransactionTest.java` e registrar o RED da comparação de conteúdo: igual só quando origem, destino, valor, meio e parcelas coincidem; um caso por campo diferente, incluindo meio e parcelas.
+- [X] T037 [US3] Estender `src/test/java/dev/pedrolucazx/aetherpay/payment/domain/TransactionTest.java` e registrar o RED da comparação de conteúdo: igual só quando origem, destino, valor, meio e parcelas coincidem; um caso por campo diferente, incluindo meio e parcelas.
 
 ### Implementation for User Story 3
 
-- [ ] T038 [US3] Acrescentar a comparação de conteúdo a `src/main/java/dev/pedrolucazx/aetherpay/payment/domain/Transaction.java`, sem hash (research D3). Deixa T037 verde.
-- [ ] T039 [US3] Alterar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/PaymentService.java`. Deixa T035 e T036 verdes:
+- [X] T038 [US3] Acrescentar a comparação de conteúdo a `src/main/java/dev/pedrolucazx/aetherpay/payment/domain/Transaction.java`, sem hash (research D3). Deixa T037 verde.
+- [X] T039 [US3] Alterar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/PaymentService.java`. Deixa T035 e T036 verdes:
   - depois dos dois `findReference` e **antes** de avaliar conta ausente ou tipo, buscar pela chave: conteúdo igual → resultado original (se `REJECTED`, `PaymentRejectedException` com os dados gravados); diferente, ou com conta ausente → `IDEMPOTENCY_KEY_CONFLICT`;
   - capturar `DuplicateKeyException` em volta de `DebitCaptureService.execute`, já fora da transação desfeita, e reler pela chave: achou → mesma regra acima; não achou → relançar a exceção original. Não interpretar a mensagem do MySQL nem registrá-la em log.
-- [ ] T040 [US3] Rodar `./mvnw verify` e gravar RED/GREEN de T035–T037 em `specs/003-debit-payment/review.md`.
+- [X] T040 [US3] Rodar `./mvnw verify` e gravar RED/GREEN de T035–T037 em `specs/003-debit-payment/review.md`.
 
 **Checkpoint**: repetição segura, em sequência e em paralelo.
 

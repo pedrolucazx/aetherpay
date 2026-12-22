@@ -1,0 +1,206 @@
+package dev.pedrolucazx.aetherpay.payment;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import javax.sql.DataSource;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import dev.pedrolucazx.aetherpay.accounting.MySqlIntegrationIT;
+import dev.pedrolucazx.aetherpay.accounting.domain.AccountKind;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+@AutoConfigureMockMvc
+class PaymentConcurrencyIT extends MySqlIntegrationIT {
+	@Autowired MockMvc mockMvc;
+	@Autowired DataSource dataSource;
+	@Autowired JsonMapper jsonMapper;
+
+	@Test
+	void oitoThreadsMesmaChaveSaldoInsuficienteSemDeadlockESem5xx() throws Exception {
+		long buyerId = newAccount(AccountKind.CHECKING);
+		creditChecking(buyerId, 1000L);
+		long merchantId = newAccount(AccountKind.MERCHANT);
+		String key = "conc-rej-" + UUID.randomUUID();
+		String body = """
+				{"buyerAccountId":"%s","merchantAccountId":"%s","amountCents":2500,"paymentMethod":"DEBIT_CARD"}
+				""".formatted(externalIdOf(buyerId), externalIdOf(merchantId));
+
+		List<MvcResult> results = runConcurrentSameRequest(8, key, body);
+
+		assertThat(results).hasSize(8);
+		assertThat(results).allSatisfy(r -> assertThat(r.getResponse().getStatus()).isEqualTo(422));
+		JsonNode first = jsonMapper.readTree(results.get(0).getResponse().getContentAsString());
+		assertThat(first.get("code").asString()).isEqualTo("INSUFFICIENT_FUNDS_OR_LIMIT");
+		assertThat(first.get("transactionStatus").asString()).isEqualTo("REJECTED");
+		for (MvcResult r : results) {
+			assertThat(jsonMapper.readTree(r.getResponse().getContentAsString())).isEqualTo(first);
+		}
+
+		long txId = singleRejectedTransactionIdByKey(key);
+		assertThat(countLedgerByTransactionId(txId)).isZero();
+		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(1000L);
+	}
+
+	@Test
+	void oitoThreadsMesmaChaveSaldoSuficienteUmUnicoDebito() throws Exception {
+		long buyerId = newAccount(AccountKind.CHECKING);
+		creditChecking(buyerId, 5000L);
+		long merchantId = newAccount(AccountKind.MERCHANT);
+		String key = "conc-cap-" + UUID.randomUUID();
+		String body = """
+				{"buyerAccountId":"%s","merchantAccountId":"%s","amountCents":2000,"paymentMethod":"DEBIT_CARD"}
+				""".formatted(externalIdOf(buyerId), externalIdOf(merchantId));
+
+		List<MvcResult> results = runConcurrentSameRequest(8, key, body);
+
+		assertThat(results).hasSize(8);
+		assertThat(results).allSatisfy(r -> assertThat(r.getResponse().getStatus()).isEqualTo(201));
+		JsonNode first = jsonMapper.readTree(results.get(0).getResponse().getContentAsString());
+		assertThat(first.get("transactionStatus").asString()).isEqualTo("CAPTURED");
+		for (MvcResult r : results) {
+			assertThat(jsonMapper.readTree(r.getResponse().getContentAsString())).isEqualTo(first);
+		}
+
+		long txId = singleCapturedTransactionIdByKey(key);
+		assertThat(countLedgerByTransactionId(txId)).isEqualTo(2);
+		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(3000L);
+	}
+
+	@Test
+	void mesmaChaveComDoisCompradoresAoMesmoTempoUmResultadoEUm409() throws Exception {
+		long buyer1 = newAccount(AccountKind.CHECKING);
+		creditChecking(buyer1, 5000L);
+		long buyer2 = newAccount(AccountKind.CHECKING);
+		creditChecking(buyer2, 5000L);
+		long merchantId = newAccount(AccountKind.MERCHANT);
+		String merchantExt = externalIdOf(merchantId);
+		String key = "conc-two-buyers-" + UUID.randomUUID();
+
+		String body1 = """
+				{"buyerAccountId":"%s","merchantAccountId":"%s","amountCents":2000,"paymentMethod":"DEBIT_CARD"}
+				""".formatted(externalIdOf(buyer1), merchantExt);
+		String body2 = """
+				{"buyerAccountId":"%s","merchantAccountId":"%s","amountCents":2000,"paymentMethod":"DEBIT_CARD"}
+				""".formatted(externalIdOf(buyer2), merchantExt);
+
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		CountDownLatch ready = new CountDownLatch(2);
+		CountDownLatch start = new CountDownLatch(1);
+		try {
+			Future<MvcResult> f1 = pool.submit(() -> {
+				ready.countDown();
+				start.await();
+				return postPayment(key, body1);
+			});
+			Future<MvcResult> f2 = pool.submit(() -> {
+				ready.countDown();
+				start.await();
+				return postPayment(key, body2);
+			});
+			assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+			start.countDown();
+
+			MvcResult r1 = f1.get(30, TimeUnit.SECONDS);
+			MvcResult r2 = f2.get(30, TimeUnit.SECONDS);
+			List<Integer> statuses = List.of(r1.getResponse().getStatus(), r2.getResponse().getStatus());
+			assertThat(statuses).containsExactlyInAnyOrder(201, 409);
+			MvcResult conflict = r1.getResponse().getStatus() == 409 ? r1 : r2;
+			assertThat(conflict.getResponse().getContentAsString()).contains("\"code\":\"IDEMPOTENCY_KEY_CONFLICT\"");
+		} finally {
+			pool.shutdownNow();
+		}
+
+		singleCapturedTransactionIdByKey(key);
+		long totalBalance = balanceMapper.findByAccountId(buyer1).availableCents()
+				+ balanceMapper.findByAccountId(buyer2).availableCents();
+		assertThat(totalBalance).isEqualTo(8000L);
+	}
+
+	private List<MvcResult> runConcurrentSameRequest(int threads, String key, String body) throws Exception {
+		ExecutorService pool = Executors.newFixedThreadPool(threads);
+		CountDownLatch ready = new CountDownLatch(threads);
+		CountDownLatch start = new CountDownLatch(1);
+		List<Future<MvcResult>> futures = new ArrayList<>();
+		try {
+			for (int i = 0; i < threads; i++) {
+				futures.add(pool.submit(() -> {
+					ready.countDown();
+					start.await();
+					return postPayment(key, body);
+				}));
+			}
+			assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+			start.countDown();
+			List<MvcResult> results = new ArrayList<>();
+			for (Future<MvcResult> future : futures) {
+				results.add(future.get(30, TimeUnit.SECONDS));
+			}
+			return results;
+		} finally {
+			pool.shutdownNow();
+		}
+	}
+
+	private MvcResult postPayment(String key, String body) throws Exception {
+		return mockMvc.perform(post("/payments")
+				.header("Idempotency-Key", key)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(body))
+				.andReturn();
+	}
+
+	private long singleCapturedTransactionIdByKey(String key) throws Exception {
+		return singleTransactionIdByKeyAndStatus(key, "CAPTURED");
+	}
+
+	private long singleRejectedTransactionIdByKey(String key) throws Exception {
+		return singleTransactionIdByKeyAndStatus(key, "REJECTED");
+	}
+
+	private long singleTransactionIdByKeyAndStatus(String key, String expectedStatus) throws Exception {
+		try (Connection connection = dataSource.getConnection();
+				PreparedStatement ps = connection.prepareStatement(
+						"SELECT id, status FROM transactions WHERE idempotency_key = ?")) {
+			ps.setString(1, key);
+			try (ResultSet rs = ps.executeQuery()) {
+				assertThat(rs.next()).isTrue();
+				long id = rs.getLong("id");
+				assertThat(rs.getString("status")).isEqualTo(expectedStatus);
+				assertThat(rs.next()).isFalse();
+				return id;
+			}
+		}
+	}
+
+	private int countLedgerByTransactionId(long transactionId) throws Exception {
+		try (Connection connection = dataSource.getConnection();
+				PreparedStatement ps = connection.prepareStatement(
+						"SELECT COUNT(*) FROM ledger_entries WHERE transaction_id = ?")) {
+			ps.setLong(1, transactionId);
+			try (ResultSet rs = ps.executeQuery()) {
+				assertThat(rs.next()).isTrue();
+				return rs.getInt(1);
+			}
+		}
+	}
+}

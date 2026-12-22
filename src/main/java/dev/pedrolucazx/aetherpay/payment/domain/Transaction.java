@@ -44,6 +44,15 @@ public record Transaction(
 		return transitionTo(TransactionStatus.CAPTURED, null, amountCents, capturedAt);
 	}
 
+	public boolean sameContent(long sourceAccountId, long targetAccountId, long amountCents,
+			PaymentMethod paymentMethod, int installments) {
+		return this.sourceAccountId == sourceAccountId
+				&& this.targetAccountId == targetAccountId
+				&& this.amountCents == amountCents
+				&& this.paymentMethod == paymentMethod
+				&& this.installments == installments;
+	}
+
 	public Transaction decideDebit(boolean buyerActive, boolean merchantActive,
 			long availableBalanceCents, LocalDateTime capturedAt) {
 		if (!buyerActive || !merchantActive) {
