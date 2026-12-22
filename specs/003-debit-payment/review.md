@@ -69,7 +69,7 @@ Avisos para outras issues: #4 precisa de idempotência própria em captura e can
 
 **Converge** (`d0d8969`): convergido, FR-001 a FR-023 e SC-001 a SC-006 atendidos. Ressalva para o T050: o `406` sai sem `code`, exceção ao FR-010 documentada no contrato.
 
-**Papéis da T049**: `code-reviewer`, `security-review`, `silent-failure-hunter` e `pr-test-analyzer` rodaram como previsto. `adr-compliance-checker` e `database-optimizer` não rodaram como revisões separadas: ADRs foram cobertos pelo review de integração; locks, isolamento e migrations, pelo `code-reviewer`. Plano de execução e desempenho de consultas não tiveram revisão própria.
+**Papéis da T049** (situação em `f0b6c71`; o review de banco rodou depois, ver abaixo): `code-reviewer`, `security-review`, `silent-failure-hunter` e `pr-test-analyzer` rodaram como previsto. `adr-compliance-checker` e `database-optimizer` não rodaram como revisões separadas: ADRs foram cobertos pelo review de integração; locks, isolamento e migrations, pelo `code-reviewer`. Plano de execução e desempenho de consultas não tiveram revisão própria.
 
 ## Decisões do desenvolvedor (T050, parcial)
 
@@ -80,4 +80,12 @@ Consult ao tier forte sobre `f0b6c71`: código aprovado; pediu o review de banco
 - dispensar o `adr-compliance-checker` (ADRs cobertos pelo review de integração);
 - os limites do ADR 035: chave de idempotência global e sem expiração, e capturas serializadas em `ACQUIRER_CLEARING`.
 
-Pendentes: review de banco (T049) e aprovação humana do código.
+Pendente: aprovação humana do código.
+
+## Review de banco (T049)
+
+`database-optimizer` em Opus, MySQL 8.0.46 descartável com 500 mil transações e 900 mil lançamentos: **aprovado**, sem mudança de código. Todas as consultas novas usam índice; `lockBalances` trava só as linhas pedidas, sem gap lock; carga com 8 sessões em SQL, 800 capturas e 0 deadlocks (sem passar por Spring).
+
+- **DB-1 (baixa, futura):** quem criar bloqueio ou suspensão de conta deve travar `balance_records` antes de `accounts`. Na ordem inversa houve deadlock com o pagamento (`ERROR 1213`), porque o `INSERT` em `transactions` pega lock S em `accounts` pelas FKs.
+- **DB-2 (informativa):** a V6 reconstrói `ledger_entries` e segura escritas enquanto roda (cerca de 19 s com 900 mil lançamentos). Aceito: não há dado de produção.
+- **DB-3 (informativa):** `idx_tx_status` é prefixo de `idx_tx_auth_expiry`. Mantido, porque está na spec §3 e evita filesort em busca por status.
