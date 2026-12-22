@@ -167,6 +167,10 @@ CREATE TABLE transactions (
     CONSTRAINT fk_tx_source FOREIGN KEY (source_account_id) REFERENCES accounts(id),
     CONSTRAINT fk_tx_target FOREIGN KEY (target_account_id) REFERENCES accounts(id),
     CONSTRAINT fk_tx_parent FOREIGN KEY (parent_transaction_id) REFERENCES transactions(id),
+    CONSTRAINT ck_tx_amount CHECK (amount_cents > 0),
+    CONSTRAINT ck_tx_captured CHECK (captured_amount_cents BETWEEN 0 AND amount_cents),
+    CONSTRAINT ck_tx_refunded CHECK (refunded_amount_cents BETWEEN 0 AND captured_amount_cents),
+    CONSTRAINT ck_tx_rejection CHECK ((status = 'REJECTED') = (rejection_code IS NOT NULL)),
     INDEX idx_tx_status (status),
     INDEX idx_tx_auth_expiry (status, authorization_expires_at),
     INDEX idx_tx_created (created_at)
@@ -215,14 +219,15 @@ CREATE TABLE ledger_entries (
     balance_after_cents BIGINT NOT NULL,
     description VARCHAR(255) NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    -- Sem FK para transactions/pix_receipts: as tabelas são do módulo `payment`; a FK entra na
-    -- feature que criar essas tabelas (ADR 034). Até lá o ledger guarda só o ID.
+    -- Sem FK para pix_receipts: a tabela entra na #5 (ADR 034).
     CONSTRAINT fk_ledger_account FOREIGN KEY (account_id) REFERENCES accounts(id),
+    CONSTRAINT fk_ledger_transaction FOREIGN KEY (transaction_id) REFERENCES transactions(id),
     CONSTRAINT ck_ledger_ref CHECK ((transaction_id IS NULL) <> (pix_receipt_id IS NULL)),
     CONSTRAINT ck_ledger_amount CHECK (amount_cents > 0),
     CONSTRAINT ck_ledger_leg_count CHECK (leg_count >= 2),
     INDEX idx_ledger_account_created (account_id, created_at),
-    INDEX idx_ledger_posting (posting_id)
+    INDEX idx_ledger_posting (posting_id),
+    INDEX idx_ledger_transaction (transaction_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin;
 
 -- Append-only também no banco (ADR 034; V2__ledger_append_only_triggers):
@@ -491,7 +496,7 @@ dev.pedrolucazx.aetherpay
 └── simulator       # caos, webhooks, mock SEFAZ/SPI/bandeira
 ```
 
-Cada módulo de domínio: `domain/` (Java puro), `service/` (casos de uso e coordenação transacional), `repository/` (mappers MyBatis) e, quando aplicável, adaptadores `web/` e `kafka/` dentro do próprio módulo. `infrastructure/` fica restrito ao transversal: `/health`, idempotência HTTP, `@RestControllerAdvice` e `OutboxPublisherJob`. Fronteiras travadas por ArchUnit (ADR 029).
+Cada módulo de domínio: `domain/` (Java puro), `service/` (casos de uso e coordenação transacional), `repository/` (mappers MyBatis) e, quando aplicável, adaptadores `web/` (com `@RestControllerAdvice` próprio, ADR 033/035) e `kafka/` dentro do próprio módulo. `infrastructure/` fica restrito ao transversal: `/health`, idempotência HTTP, escrita (`OutboxService`) e publicação (`OutboxPublisherJob`) do outbox (ADR 035). Fronteiras travadas por ArchUnit (ADR 029).
 
 ### 5.2 MyBatis (SQL explícito)
 

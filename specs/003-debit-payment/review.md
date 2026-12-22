@@ -24,3 +24,22 @@
 | T037 (US3, FR-015) | `TransactionTest` | `./mvnw test -Dtest='TransactionTest'` | `sameContent...`: `Expecting value to be true but was false` | `./mvnw verify`: `TransactionTest` (4/4), Surefire 227/227 |
 | T041 (US4, FR-016, FR-017, SC-004, SC-005) | `PaymentConcurrencyIT` | `./mvnw verify -Dtest=Nenhum -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='PaymentConcurrencyIT'` | caracterização (sem RED: lock existe desde a US1; provada por mutação em T042) | `Tests run: 6, Failures: 0, Errors: 0, Skipped: 0` (`BUILD SUCCESS`) |
 | T042 (Mutação `FOR UPDATE`) | `PaymentConcurrencyIT` | `./mvnw verify -Dtest=Nenhum -Dsurefire.failIfNoSpecifiedTests=false -Dit.test='PaymentConcurrencyIT'` | Mutação sem `FOR UPDATE` em `BalanceMapper.xml`: `[rodada 0] Expecting actual: [201, 500] to contain exactly in any order: [201, 422]` e `variosCompradores...` `500` | Mutação desfeita e confirmada com `git diff src/main/resources/mappers/accounting/BalanceMapper.xml` vazio |
+
+## Validação da suíte completa (T047)
+
+- Comando: `./mvnw verify`
+- Resultado: `BUILD SUCCESS` — Surefire: `Tests run: 227, Failures: 0, Errors: 0, Skipped: 0`; Failsafe: `Tests run: 80, Failures: 0, Errors: 0, Skipped: 0` (incluindo `ArchitectureRulesTest` A1–A6: 6/6).
+- `pom.xml`: sem alterações (`git diff main -- pom.xml` vazio).
+
+## Verificação manual `quickstart.md` §4 (T048)
+
+Executada contra `docker compose --profile dev up -d --wait` + `./mvnw spring-boot:run`:
+
+| Passo | Esperado | Observado |
+|---|---|---|
+| `POST /accounts` (`demo-buyer`, `demo-shop`) | Contas criadas | `HTTP 201` para ambas |
+| `POST /payments` (`Idempotency-Key: demo-1`, `amountCents: 2500`) | `422`, `INSUFFICIENT_FUNDS_OR_LIMIT`, `transactionStatus: REJECTED` | `HTTP/1.1 422`, `code: INSUFFICIENT_FUNDS_OR_LIMIT`, `transactionId: e755671f-f11a-4a7b-bfa3-d22b7d98a12b`, `transactionStatus: REJECTED` |
+| Repetir igual | mesmo corpo, mesmo `transactionId` | `HTTP/1.1 422`, mesmo JSON e mesmo `transactionId: e755671f-f11a-4a7b-bfa3-d22b7d98a12b` |
+| Mesma chave com `amountCents: 1` | `409 IDEMPOTENCY_KEY_CONFLICT` | `HTTP/1.1 409`, `code: IDEMPOTENCY_KEY_CONFLICT` |
+| Sem header `Idempotency-Key` | `400 VALIDATION_ERROR` | `HTTP/1.1 400`, `code: VALIDATION_ERROR` |
+| `GET /accounts/demo-buyer/ledger` | `items: []` | `HTTP 200`, `{"items":[],"page":0,"size":50,"hasNext":false}` |

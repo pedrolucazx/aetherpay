@@ -213,12 +213,12 @@ O lock existe desde a US1, então estes testes são de **caracterização** e a 
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T043 [P] Atualizar `docs/requirements/03-spec.md` §3: os quatro `CHECK`s de `transactions`, `idx_ledger_transaction` e `fk_ledger_transaction`. O comentário "Sem FK" passa a valer só para `pix_receipts`, até a #5. Na §5.1: `@RestControllerAdvice` por módulo e escrita do outbox em `infrastructure/` (ADR 035).
-- [ ] T044 [P] Atualizar `docs/API.md`: `POST /payments`, header `Idempotency-Key`, regra de repetição e os códigos `IDEMPOTENCY_KEY_CONFLICT`, `SERVICE_UNAVAILABLE` e `INTERNAL_ERROR`.
-- [ ] T045 [P] Atualizar `docs/ARCHITECTURE.md`: estado atual do módulo `payment`, idempotência por `UNIQUE` até a Onda 2, advice por módulo e escrita do outbox em `infrastructure/`.
-- [ ] T046 [P] Atualizar `docs/SECURITY.md`: `POST /payments` sem credencial até a Onda 2, com a condição de não expor a API publicamente, e a regra de não logar a chave de idempotência.
-- [ ] T047 Rodar `./mvnw verify` completo. Conferir que o `pom.xml` não mudou e que nenhum arquivo fora do escopo foi alterado. Se falhar duas vezes no mesmo ponto, acionar o consult gate.
-- [ ] T048 Executar a verificação manual de `specs/003-debit-payment/quickstart.md` §4 e registrar o resultado em `specs/003-debit-payment/review.md`.
+- [X] T043 [P] Atualizar `docs/requirements/03-spec.md` §3: os quatro `CHECK`s de `transactions`, `idx_ledger_transaction` e `fk_ledger_transaction`. O comentário "Sem FK" passa a valer só para `pix_receipts`, até a #5. Na §5.1: `@RestControllerAdvice` por módulo e escrita do outbox em `infrastructure/` (ADR 035).
+- [X] T044 [P] Atualizar `docs/API.md`: `POST /payments`, header `Idempotency-Key`, regra de repetição e os códigos `IDEMPOTENCY_KEY_CONFLICT`, `SERVICE_UNAVAILABLE` e `INTERNAL_ERROR`.
+- [X] T045 [P] Atualizar `docs/ARCHITECTURE.md`: estado atual do módulo `payment`, idempotência por `UNIQUE` até a Onda 2, advice por módulo e escrita do outbox em `infrastructure/`.
+- [X] T046 [P] Atualizar `docs/SECURITY.md`: `POST /payments` sem credencial até a Onda 2, com a condição de não expor a API publicamente, e a regra de não logar a chave de idempotência.
+- [X] T047 Rodar `./mvnw verify` completo. Conferir que o `pom.xml` não mudou e que nenhum arquivo fora do escopo foi alterado. Se falhar duas vezes no mesmo ponto, acionar o consult gate.
+- [X] T048 Executar a verificação manual de `specs/003-debit-payment/quickstart.md` §4 e registrar o resultado em `specs/003-debit-payment/review.md`.
 - [ ] T049 Reviews independentes, por agentes que não escreveram o código: `adr-compliance-checker`, `code-reviewer`, `security-review`, `database-optimizer`, `silent-failure-hunter` e `pr-test-analyzer`. Salvar os achados em `specs/003-debit-payment/review.md`, corrigir os procedentes e repetir T047.
 - [ ] T050 Consult ao tier forte e **revisão humana obrigatória** (risco Crítico), registrados em `specs/003-debit-payment/review.md`. Só depois disso, um único `git push`, e só com o pedido do desenvolvedor.
 
