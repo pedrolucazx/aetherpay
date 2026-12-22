@@ -43,3 +43,24 @@ Executada contra `docker compose --profile dev up -d --wait` + `./mvnw spring-bo
 | Mesma chave com `amountCents: 1` | `409 IDEMPOTENCY_KEY_CONFLICT` | `HTTP/1.1 409`, `code: IDEMPOTENCY_KEY_CONFLICT` |
 | Sem header `Idempotency-Key` | `400 VALIDATION_ERROR` | `HTTP/1.1 400`, `code: VALIDATION_ERROR` |
 | `GET /accounts/demo-buyer/ledger` | `items: []` | `HTTP 200`, `{"items":[],"page":0,"size":50,"hasNext":false}` |
+
+## Review independente (T049)
+
+Seis revisões sobre `06f8fbe`, nenhuma pelo modelo que escreveu o código (Gemini): cinco papéis em Opus e uma segunda leitura de lógica em Kimi. Três aprovaram e três pediram mudanças; nenhuma encontrou perda ou duplicação de dinheiro no servidor.
+
+| Achado | Sev. | Correção | Prova |
+|---|---|---|---|
+| Queda de conexão no meio da transação ou no `COMMIT` respondia `500` (CR-1, SF-1) | alta | `TransactionSystemException` → `503` | RED: `expected 503 but was 500` no teste web e, com `KILL` no MySQL real, corpo `INTERNAL_ERROR` em `conexaoDerrubadaNoMeioDaTransacao...`; GREEN nos dois |
+| `Accept` incompatível respondia `406` depois de capturar (SF-2) | alta | `produces` no `@PostMapping` | RED: `pay()` era chamado; GREEN: `verifyNoInteractions` |
+| Teste da corrida não provava recusa registrada sob lock (TA-1) | alta | confere uuid, status, linha única e ledger vazio; 8 capturas e 4 recusas | mutação: `lockBalances` sem lock derruba os dois testes |
+| Tipos JSON coagidos (`paymentMethod: 2`, `"100"`) (S2, CR-2) | baixa | propriedades do Jackson, válidas também para `/accounts` | RED: chamava o serviço; GREEN: `400` |
+| devtools podia logar valores do corpo (S1) | baixa | `spring.mvc.log-resolved-exception=false` | RED/GREEN sobre a propriedade |
+| Vazamento de chave e contas no log sem teste efetivo (TA-2, TA-3) | média | asserções em `PaymentConcurrencyIT` e `DebitPaymentIT` | mutação: logs inseridos derrubam os testes |
+| Corrida da chave no `catch` sem teste determinístico (TA-8) | baixa | `PaymentServiceTest` | mutação: sem comparar conteúdo, falha |
+| Precedência com lojista inativo e sem saldo (TA-4) | baixa | caso em `TransactionTest` | mutação: ordem trocada, falha |
+| `404`/`409` sem `transactionId`, textos do contrato, `capturedAt` real (TA-5 a TA-7) | baixa | asserções exatas | caracterização, sem mutação |
+| Contratos e docs desatualizados (INT-1, INT-2, S3) | baixa | contratos, README e SECURITY; IT da FK | `transactionIdInexistenteFalhaPelaFk...` (caracterização) |
+
+`./mvnw verify` depois das correções: Surefire 232, Failsafe 82, 0 falhas. As mutações foram desfeitas e o diff conferido como idêntico.
+
+Avisos para outras issues: #4 precisa de idempotência própria em captura e cancelamento; #7 deve travar saldos antes da linha de `transactions`; #14 não pode segurar gap lock na faixa `PENDING`. `POST /accounts` tem o mesmo comportamento de `Accept` incompatível (sem efeito financeiro), fora do escopo. A URL JDBC não define `socketTimeout`.

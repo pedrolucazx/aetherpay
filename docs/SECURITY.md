@@ -38,6 +38,8 @@ Nunca logar: segredos, chave de idempotência (nem mensagem de `DuplicateKeyExce
 
 Não especificada nos requisitos (atores são simulados). Na Onda 1 os endpoints de `accounting` (`/accounts`, `/accounts/{id}`, `/accounts/{id}/ledger`) e `payment` (`POST /payments`) não exigem credencial. OAuth2 `client_credentials` (Keycloak) para os clientes da API entra na Onda 2 (ADR 031), junto do filtro HTTP de idempotência; até lá a API não deve ser exposta publicamente sem proteção de rede.
 
+Limites aceitos até a autenticação existir (ADR 035): a `Idempotency-Key` é global e não expira, então dois clientes com a mesma chave colidem (usar UUID); e todo débito trava `ACQUIRER_CLEARING`, então um cliente pode atrasar os demais.
+
 ## Checklist por PR
 
 - [ ] Nenhum segredo no diff

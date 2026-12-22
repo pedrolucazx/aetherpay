@@ -74,7 +74,7 @@ O reteste no projeto é o IT de 8 threads com a mesma chave e saldo insuficiente
 
 ## D8 — Falha técnica
 
-**Decision**: no advice de `payment`, falhas transitórias do Spring (`PessimisticLockingFailureException`, que cobre timeout e deadlock; demais `TransientDataAccessException`; `DataAccessResourceFailureException`; `CannotCreateTransactionException`) → `503`. Outras `DataAccessException`/`TransactionException` e `IllegalStateException` → `500`. `RecoverableDataAccessException` também é `503`. Todas logadas com causa e respondidas com texto genérico, exceto `DuplicateKeyException`, logada só pela classe, porque a mensagem do MySQL traz a chave (FR-023).
+**Decision**: no advice de `payment`, falhas transitórias do Spring (`PessimisticLockingFailureException`, que cobre timeout e deadlock; demais `TransientDataAccessException`; `DataAccessResourceFailureException`; `CannotCreateTransactionException`) → `503`. Outras `DataAccessException`/`TransactionException` e `IllegalStateException` → `500`. `RecoverableDataAccessException` também é `503`. `TransactionSystemException` também: quando a conexão cai, o rollback falha e essa exceção substitui a original (reproduzido com `KILL` no MySQL 8.0). `UnexpectedRollbackException` continua `500`. Todas logadas com causa e respondidas com texto genérico, exceto `DuplicateKeyException`, logada só pela classe, porque a mensagem do MySQL traz a chave (FR-023).
 
 **Rationale**: sem isso, o erro sairia no formato padrão do Spring, sem `code` (FR-010, FR-017). Não há handler de `Exception`: sem ordem definida entre os advices, ele poderia engolir a `AccountingException` que o advice de `accounting` traduz.
 

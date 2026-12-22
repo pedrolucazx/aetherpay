@@ -16,7 +16,7 @@ Monólito modular (`payment`, `accounting`, `settlement`, `fiscal`, `simulator`)
 
 ## Status
 
-Bootstrap: Java 21 + Spring Boot, `GET /health`, módulo `accounting` (`/accounts` e extrato do ledger) e Swagger. O roadmap (4 ondas, issues #1–#17) está no [Project](https://github.com/users/pedrolucazx/projects/11).
+Bootstrap: Java 21 + Spring Boot, `GET /health`, módulo `accounting` (`/accounts` e extrato do ledger), pagamento no débito (`POST /payments`) e Swagger. Ainda não há entrada de saldo pela API (#30), então conta nova só recebe recusa por saldo. O roadmap (4 ondas, issues #1–#17) está no [Project](https://github.com/users/pedrolucazx/projects/11).
 
 ```bash
 cp .env.example .env                           # obrigatório antes do spring-boot:run: MYSQL_PASSWORD não tem default no código

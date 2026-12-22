@@ -1,6 +1,6 @@
 # Contrato: acréscimos à porta de `accounting`
 
-Complementa [posting-port.md](../../002-accounting-ledger/contracts/posting-port.md). Nada existente muda de assinatura ou comportamento. Todos os tipos ficam em `accounting/service/` (A3).
+Complementa [posting-port.md](../../002-accounting-ledger/contracts/posting-port.md). Nada existente muda de assinatura. Todos os tipos ficam em `accounting/service/` (A3).
 
 ## `AccountService.findReference`
 
@@ -15,6 +15,10 @@ public record AccountReference(long accountId, AccountKind kind, boolean active)
 - `externalId` fora do padrão → `AccountingException(VALIDATION_ERROR)`, traduzida para `400` pelo advice global de `accounting`.
 - `active` é verdadeiro só para `ACTIVE`.
 - `accountId` é interno: não pode sair em resposta HTTP nem em evento.
+
+## `PostingService.post`
+
+`transactionId`, quando informado, precisa existir em `transactions`: a V6 criou a FK `ledger_entries.transaction_id`. Sem a linha, `post()` falha com `DataIntegrityViolationException` (erro técnico, não de domínio) e desfaz tudo. Quem chama grava a transação antes de lançar.
 
 ## `PostingService.lockBalances`
 

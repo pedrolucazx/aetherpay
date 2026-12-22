@@ -80,7 +80,8 @@ Erros traduzidos pelo advice de `accounting` (ex.: `external_id` fora do formato
 | Chave já usada com conteúdo diferente | `409` | `IDEMPOTENCY_KEY_CONFLICT` | não |
 | Comprador ou lojista `BLOCKED`/`SUSPENDED` | `422` | `ACCOUNT_NOT_ACTIVE` | sim, `REJECTED` |
 | Saldo insuficiente | `422` | `INSUFFICIENT_FUNDS_OR_LIMIT` | sim, `REJECTED` |
-| Espera de lock acima de 3 s, deadlock, banco indisponível | `503` | `SERVICE_UNAVAILABLE` | não |
+| Espera de lock acima de 3 s, deadlock, banco indisponível | `503` | `SERVICE_UNAVAILABLE` | não; exceção: se a conexão cair durante o `COMMIT`, pode ter gravado. Repetir com a mesma chave é seguro nos dois casos |
+| `Accept` incompatível com `application/json` | `406` | sem `code` | não (recusado antes de processar) |
 | Falha interna inesperada | `500` | `INTERNAL_ERROR` | não |
 
 Só a recusa de negócio registrada traz `transactionId`. Nenhum erro expõe SQL, stack trace ou nome de classe.
