@@ -71,7 +71,7 @@ Avisos para outras issues: #4 precisa de idempotência própria em captura e can
 
 **Papéis da T049** (situação em `f0b6c71`; o review de banco rodou depois, ver abaixo): `code-reviewer`, `security-review`, `silent-failure-hunter` e `pr-test-analyzer` rodaram como previsto. `adr-compliance-checker` e `database-optimizer` não rodaram como revisões separadas: ADRs foram cobertos pelo review de integração; locks, isolamento e migrations, pelo `code-reviewer`. Plano de execução e desempenho de consultas não tiveram revisão própria.
 
-## Decisões do desenvolvedor (T050, parcial)
+## Decisões e aprovação do desenvolvedor (T050)
 
 Consult ao tier forte sobre `f0b6c71`: código aprovado; pediu o review de banco e o `406` no `API.md`. Em 2026-12-22 o desenvolvedor aceitou:
 
@@ -80,7 +80,7 @@ Consult ao tier forte sobre `f0b6c71`: código aprovado; pediu o review de banco
 - dispensar o `adr-compliance-checker` (ADRs cobertos pelo review de integração);
 - os limites do ADR 035: chave de idempotência global e sem expiração, e capturas serializadas em `ACQUIRER_CLEARING`.
 
-Pendente: aprovação humana do código.
+Código aprovado pelo desenvolvedor em 2026-12-22, sobre `0a5d2e0`.
 
 ## Review de banco (T049)
 
