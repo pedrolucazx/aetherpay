@@ -201,11 +201,11 @@ US3-5 (sem chave → `400`) já está coberto em T017, porque `idempotency_key` 
 
 O lock existe desde a US1, então estes testes são de **caracterização** e a prova é a mutação de T042. Se algum falhar, a correção vai em `src/main/java/dev/pedrolucazx/aetherpay/payment/service/DebitCaptureService.java`, sem retry automático.
 
-- [ ] T041 [US4] Estender `src/test/java/dev/pedrolucazx/aetherpay/payment/PaymentConcurrencyIT.java`:
+- [X] T041 [US4] Estender `src/test/java/dev/pedrolucazx/aetherpay/payment/PaymentConcurrencyIT.java`:
   - saldo 5000, dois pagamentos de 3000 com chaves diferentes: um `201`, um `422 INSUFFICIENT_FUNDS_OR_LIMIT`, saldo 2000 (US4-1). Repetir em 20 rodadas com contas novas, porque um único par pode se serializar por acaso;
   - pelo menos 8 pagamentos simultâneos de vários compradores, com contas compartilhadas: nenhum 5xx, nenhum deadlock, nenhuma `CHECKING` negativa; saldo de cada conta = resultado das suas pernas, e Σ `DEBIT` = Σ `CREDIT` por `posting_id` (US4-2, SC-004, SC-005);
   - outra conexão retém `SELECT ... FOR UPDATE` no saldo do comprador até a resposta chegar: `503 SERVICE_UNAVAILABLE` e nenhuma linha para a chave; liberado o lock, a mesma chave captura (FR-017).
-- [ ] T042 [US4] Provar que T041 detecta regressão: remover temporariamente o `FOR UPDATE` de `lockBalancesForUpdate` em `src/main/resources/mappers/accounting/BalanceMapper.xml`, confirmar que o teste do saldo 5000 falha (sintoma esperado: `500` no lugar do `422`, porque `BalanceMapper.update` confere `version`), desfazer a mutação e conferir com `git diff` que o arquivo voltou ao original. Registrar o resultado em `specs/003-debit-payment/review.md`.
+- [X] T042 [US4] Provar que T041 detecta regressão: remover temporariamente o `FOR UPDATE` de `lockBalancesForUpdate` em `src/main/resources/mappers/accounting/BalanceMapper.xml`, confirmar que o teste do saldo 5000 falha (sintoma esperado: `500` no lugar do `422`, porque `BalanceMapper.update` confere `version`), desfazer a mutação e conferir com `git diff` que o arquivo voltou ao original. Registrar o resultado em `specs/003-debit-payment/review.md`.
 
 **Checkpoint**: as quatro stories passam em `./mvnw verify`.
 

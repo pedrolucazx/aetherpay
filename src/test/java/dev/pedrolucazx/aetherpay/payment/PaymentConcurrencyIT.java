@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -134,6 +135,183 @@ class PaymentConcurrencyIT extends MySqlIntegrationIT {
 		long totalBalance = balanceMapper.findByAccountId(buyer1).availableCents()
 				+ balanceMapper.findByAccountId(buyer2).availableCents();
 		assertThat(totalBalance).isEqualTo(8000L);
+	}
+
+	@Test
+	void saldo5000ComDoisPagamentosSimultaneosDe3000EmVinteRodadas() throws Exception {
+		long merchantId = newAccount(AccountKind.MERCHANT);
+		String merchantExt = externalIdOf(merchantId);
+
+		for (int round = 0; round < 20; round++) {
+			long buyerId = newAccount(AccountKind.CHECKING);
+			creditChecking(buyerId, 5000L);
+			String buyerExt = externalIdOf(buyerId);
+			String key1 = "race-" + round + "-a-" + UUID.randomUUID();
+			String key2 = "race-" + round + "-b-" + UUID.randomUUID();
+			String body = """
+					{"buyerAccountId":"%s","merchantAccountId":"%s","amountCents":3000,"paymentMethod":"DEBIT_CARD"}
+					""".formatted(buyerExt, merchantExt);
+
+			ExecutorService pool = Executors.newFixedThreadPool(2);
+			CountDownLatch ready = new CountDownLatch(2);
+			CountDownLatch start = new CountDownLatch(1);
+			try {
+				Future<MvcResult> f1 = pool.submit(() -> {
+					ready.countDown();
+					start.await();
+					return postPayment(key1, body);
+				});
+				Future<MvcResult> f2 = pool.submit(() -> {
+					ready.countDown();
+					start.await();
+					return postPayment(key2, body);
+				});
+				assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+				start.countDown();
+
+				MvcResult r1 = f1.get(30, TimeUnit.SECONDS);
+				MvcResult r2 = f2.get(30, TimeUnit.SECONDS);
+				List<Integer> statuses = List.of(r1.getResponse().getStatus(), r2.getResponse().getStatus());
+				assertThat(statuses).as("rodada %d", round).containsExactlyInAnyOrder(201, 422);
+				MvcResult rejected = r1.getResponse().getStatus() == 422 ? r1 : r2;
+				assertThat(rejected.getResponse().getContentAsString())
+						.contains("\"code\":\"INSUFFICIENT_FUNDS_OR_LIMIT\"");
+			} finally {
+				pool.shutdownNow();
+			}
+
+			assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(2000L);
+		}
+	}
+
+	@Test
+	void variosCompradoresEmParaleloSemDeadlockESaldoIgualAoLedger() throws Exception {
+		long[] buyers = new long[4];
+		for (int i = 0; i < buyers.length; i++) {
+			buyers[i] = newAccount(AccountKind.CHECKING);
+			creditChecking(buyers[i], 3000L);
+		}
+		long merchant1 = newAccount(AccountKind.MERCHANT);
+		long merchant2 = newAccount(AccountKind.MERCHANT);
+
+		int totalRequests = 12;
+		ExecutorService pool = Executors.newFixedThreadPool(totalRequests);
+		CountDownLatch ready = new CountDownLatch(totalRequests);
+		CountDownLatch start = new CountDownLatch(1);
+		List<Future<MvcResult>> futures = new ArrayList<>();
+		try {
+			for (int i = 0; i < totalRequests; i++) {
+				long buyerId = buyers[i % buyers.length];
+				long merchantId = (i % 2 == 0) ? merchant1 : merchant2;
+				String key = "multi-" + i + "-" + UUID.randomUUID();
+				String body = """
+						{"buyerAccountId":"%s","merchantAccountId":"%s","amountCents":1500,"paymentMethod":"DEBIT_CARD"}
+						""".formatted(externalIdOf(buyerId), externalIdOf(merchantId));
+				futures.add(pool.submit(() -> {
+					ready.countDown();
+					start.await();
+					return postPayment(key, body);
+				}));
+			}
+			assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+			start.countDown();
+
+			for (Future<MvcResult> future : futures) {
+				MvcResult result = future.get(30, TimeUnit.SECONDS);
+				assertThat(result.getResponse().getStatus()).isIn(201, 422);
+			}
+		} finally {
+			pool.shutdownNow();
+		}
+
+		for (long buyerId : buyers) {
+			assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isZero();
+		}
+
+		try (Connection connection = dataSource.getConnection()) {
+			try (Statement st = connection.createStatement();
+					ResultSet rs = st.executeQuery(
+							"SELECT a.id FROM accounts a JOIN balance_records b ON b.account_id = a.id "
+									+ "WHERE a.kind = 'CHECKING' AND b.available_balance < 0")) {
+				assertThat(rs.next()).isFalse();
+			}
+			try (Statement st = connection.createStatement();
+					ResultSet rs = st.executeQuery(
+							"SELECT posting_id FROM ledger_entries GROUP BY posting_id HAVING "
+									+ "SUM(CASE WHEN entry_type = 'DEBIT' THEN amount_cents ELSE 0 END) <> "
+									+ "SUM(CASE WHEN entry_type = 'CREDIT' THEN amount_cents ELSE 0 END)")) {
+				assertThat(rs.next()).isFalse();
+			}
+			try (Statement st = connection.createStatement();
+					ResultSet rs = st.executeQuery(
+							"SELECT a.external_id, a.kind, b.available_balance, b.credit_used, "
+									+ "COALESCE(SUM(CASE WHEN l.entry_type = 'DEBIT' THEN l.amount_cents ELSE 0 END), 0) AS debits, "
+									+ "COALESCE(SUM(CASE WHEN l.entry_type = 'CREDIT' THEN l.amount_cents ELSE 0 END), 0) AS credits "
+									+ "FROM accounts a JOIN balance_records b ON b.account_id = a.id "
+									+ "LEFT JOIN ledger_entries l ON l.account_id = a.id "
+									+ "GROUP BY a.id, a.external_id, a.kind, b.available_balance, b.credit_used")) {
+				int checked = 0;
+				while (rs.next()) {
+					checked++;
+					String kind = rs.getString("kind");
+					long available = rs.getLong("available_balance");
+					long used = rs.getLong("credit_used");
+					long debits = rs.getLong("debits");
+					long credits = rs.getLong("credits");
+					if ("CREDIT_CARD".equals(kind)) {
+						assertThat(used).isEqualTo(debits - credits);
+					} else {
+						assertThat(available).isEqualTo(credits - debits);
+					}
+				}
+				assertThat(checked).isGreaterThanOrEqualTo(10);
+			}
+		}
+	}
+
+	@Test
+	void lockRetidoGera503SemGravarERepetirComMesmaChaveCapturaAposLiberar() throws Exception {
+		long buyerId = newAccount(AccountKind.CHECKING);
+		creditChecking(buyerId, 2000L);
+		long merchantId = newAccount(AccountKind.MERCHANT);
+		String key = "lock-timeout-" + UUID.randomUUID();
+		String body = """
+				{"buyerAccountId":"%s","merchantAccountId":"%s","amountCents":1000,"paymentMethod":"DEBIT_CARD"}
+				""".formatted(externalIdOf(buyerId), externalIdOf(merchantId));
+
+		try (Connection holder = dataSource.getConnection()) {
+			holder.setAutoCommit(false);
+			try (PreparedStatement ps = holder.prepareStatement(
+					"SELECT account_id FROM balance_records WHERE account_id = ? FOR UPDATE")) {
+				ps.setLong(1, buyerId);
+				try (ResultSet rs = ps.executeQuery()) {
+					assertThat(rs.next()).isTrue();
+				}
+			}
+
+			MvcResult timeoutResult = postPayment(key, body);
+			assertThat(timeoutResult.getResponse().getStatus()).isEqualTo(503);
+			assertThat(timeoutResult.getResponse().getContentType()).contains("application/problem+json");
+			assertThat(timeoutResult.getResponse().getContentAsString())
+					.contains("\"code\":\"SERVICE_UNAVAILABLE\"");
+			holder.rollback();
+		}
+
+		try (Connection connection = dataSource.getConnection();
+				PreparedStatement ps = connection.prepareStatement(
+						"SELECT COUNT(*) FROM transactions WHERE idempotency_key = ?")) {
+			ps.setString(1, key);
+			try (ResultSet rs = ps.executeQuery()) {
+				assertThat(rs.next()).isTrue();
+				assertThat(rs.getInt(1)).isZero();
+			}
+		}
+		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(2000L);
+
+		MvcResult retryResult = postPayment(key, body);
+		assertThat(retryResult.getResponse().getStatus()).isEqualTo(201);
+		singleCapturedTransactionIdByKey(key);
+		assertThat(balanceMapper.findByAccountId(buyerId).availableCents()).isEqualTo(1000L);
 	}
 
 	private List<MvcResult> runConcurrentSameRequest(int threads, String key, String body) throws Exception {
