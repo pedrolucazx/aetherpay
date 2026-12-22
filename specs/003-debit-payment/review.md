@@ -68,3 +68,5 @@ Avisos para outras issues: #4 precisa de idempotência própria em captura e can
 **Revisão das correções** (`06f8fbe..d0d8969`, escritas pelo Claude): Kimi K3.1 Pro, aprovado, sem achados. Limite: o teste com `KILL` derruba a conexão durante a espera do lock; a queda exatamente no `COMMIT` só foi verificada por leitura e no teste web com a exceção simulada.
 
 **Converge** (`d0d8969`): convergido, FR-001 a FR-023 e SC-001 a SC-006 atendidos. Ressalva para o T050: o `406` sai sem `code`, exceção ao FR-010 documentada no contrato.
+
+**Papéis da T049**: `code-reviewer`, `security-review`, `silent-failure-hunter` e `pr-test-analyzer` rodaram como previsto. `adr-compliance-checker` e `database-optimizer` não rodaram como revisões separadas: ADRs foram cobertos pelo review de integração; locks, isolamento e migrations, pelo `code-reviewer`. Plano de execução e desempenho de consultas não tiveram revisão própria.
