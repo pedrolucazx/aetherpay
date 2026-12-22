@@ -58,7 +58,7 @@ Transição não listada é **proibida** e rejeitada pelo domínio. Consumidor q
 |---|---|---|
 | `INITIATED` | `AUTHORIZED` | Crédito aprovado; reserva em `credit_reserved` |
 | `INITIATED` | `CAPTURED` | Débito aprovado; ou Pix pago no prazo com valor exato |
-| `INITIATED` | `REJECTED` | Capacidade insuficiente, conta bloqueada, falha de segurança |
+| `INITIATED` | `REJECTED` | Capacidade insuficiente, conta do comprador ou do lojista bloqueada ou suspensa (ADR 035), falha de segurança |
 | `INITIATED` | `EXPIRED` | Pix sem pagamento válido até `expires_at` |
 | `AUTHORIZED` | `CAPTURED` | Captura (total; captura parcial fora de escopo) |
 | `AUTHORIZED` | `VOIDED` | Cancelamento antes da captura; reserva liberada |
