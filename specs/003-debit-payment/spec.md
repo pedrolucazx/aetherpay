@@ -116,7 +116,7 @@ Dois pagamentos chegam ao mesmo tempo para a mesma conta e só há saldo para um
 - **FR-007**: A transação `REJECTED` MUST ser gravada com o código do motivo na mesma transação de banco em que a recusa foi decidida, sob o lock dos saldos (ADR 035), e MUST NOT alterar saldo nem ledger.
 - **FR-008**: A resposta de sucesso e a de recusa MUST trazer o identificador público e o estado da transação. Identificadores internos MUST NOT sair pela API.
 - **FR-009**: Entrada inválida, conta inexistente e tipo de conta incompatível MUST ser rejeitados sem criar transação: `400 VALIDATION_ERROR` para entrada inválida e tipo incompatível, `404 ACCOUNT_NOT_FOUND` para conta inexistente. A precedência entre erros MUST ser: formato da entrada, chave já usada, conta inexistente, tipo de conta, status da conta, saldo.
-- **FR-010**: Erros MUST seguir Problem Details com `code` de domínio estável (ADR 033) e MUST NOT expor stack trace, SQL ou nome de classe.
+- **FR-010**: Erros MUST seguir Problem Details com `code` de domínio estável (ADR 033) e MUST NOT expor stack trace, SQL ou nome de classe. Exceção: `406` por `Accept` incompatível sai sem `code`, recusado antes de processar.
 
 **Estados**
 
