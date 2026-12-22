@@ -26,7 +26,7 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Rodar `./mvnw verify` (Docker ligado) e confirmar a base verde antes de qualquer mudança. Criar `specs/003-debit-payment/review.md` com uma tabela de evidência: task, teste, critério (FR/SC), RED (comando e falha), GREEN (comando e resultado).
+- [X] T001 Rodar `./mvnw verify` (Docker ligado) e confirmar a base verde antes de qualquer mudança. Criar `specs/003-debit-payment/review.md` com uma tabela de evidência: task, teste, critério (FR/SC), RED (comando e falha), GREEN (comando e resultado).
 
 ---
 
@@ -34,18 +34,18 @@
 
 **Purpose**: esquema, acréscimos à porta de `accounting`, estados e outbox.
 
-- [ ] T002 Escrever o RED em `src/test/java/dev/pedrolucazx/aetherpay/accounting/SchemaConstraintsIT.java`:
+- [X] T002 Escrever o RED em `src/test/java/dev/pedrolucazx/aetherpay/accounting/SchemaConstraintsIT.java`:
   - `migrationsExecuted` passa de 3 para 6;
   - `INSERT` em `ledger_entries` com `transaction_id` inexistente é rejeitado por `fk_ledger_transaction` (FR-020);
   - uma linha inválida em `transactions` para cada `CHECK`: `ck_tx_amount`, `ck_tx_captured`, `ck_tx_refunded`, `ck_tx_rejection` (este nos dois sentidos: `REJECTED` sem código e `CAPTURED` com código);
   - banco novo migrado até a V5 (`Flyway.configure().target("5")`) com um lançamento órfão: a V6 falha e o lançamento continua lá, sem correção de dados (FR-020).
-- [ ] T003 Criar `src/main/resources/db/migration/V4__payment_transactions.sql`: tabela `transactions` com o DDL completo de `docs/requirements/03-spec.md` §3 (todas as colunas, `fk_tx_source`, `fk_tx_target`, `fk_tx_parent`, índices, InnoDB, `utf8mb4_bin`), mais:
+- [X] T003 Criar `src/main/resources/db/migration/V4__payment_transactions.sql`: tabela `transactions` com o DDL completo de `docs/requirements/03-spec.md` §3 (todas as colunas, `fk_tx_source`, `fk_tx_target`, `fk_tx_parent`, índices, InnoDB, `utf8mb4_bin`), mais:
   - `CONSTRAINT ck_tx_amount CHECK (amount_cents > 0)`
   - `CONSTRAINT ck_tx_captured CHECK (captured_amount_cents BETWEEN 0 AND amount_cents)`
   - `CONSTRAINT ck_tx_refunded CHECK (refunded_amount_cents BETWEEN 0 AND captured_amount_cents)`
   - `CONSTRAINT ck_tx_rejection CHECK ((status = 'REJECTED') = (rejection_code IS NOT NULL))`
-- [ ] T004 Criar `src/main/resources/db/migration/V5__transactional_outbox.sql` com o DDL de `transactional_outbox` de `docs/requirements/03-spec.md` §3, sem alteração.
-- [ ] T005 Criar a V6 e ajustar a base de testes **na mesma task**, porque a FK quebra todo IT da #2 que usa `transaction_id = 1`:
+- [X] T004 Criar `src/main/resources/db/migration/V5__transactional_outbox.sql` com o DDL de `transactional_outbox` de `docs/requirements/03-spec.md` §3, sem alteração.
+- [X] T005 Criar a V6 e ajustar a base de testes **na mesma task**, porque a FK quebra todo IT da #2 que usa `transaction_id = 1`:
   - `src/main/resources/db/migration/V6__ledger_transaction_fk.sql`: um único `ALTER TABLE ledger_entries` com `ADD INDEX idx_ledger_transaction (transaction_id)` e `ADD CONSTRAINT fk_ledger_transaction FOREIGN KEY (transaction_id) REFERENCES transactions(id)`, sem `ON DELETE`/`ON UPDATE` (research D9);
   - `src/test/java/dev/pedrolucazx/aetherpay/accounting/MySqlIntegrationIT.java`: classe `public abstract`; `@BeforeEach` que semeia `transactions` com `id = 1` se ainda não existir, usando duas contas `SYSTEM` como origem e destino e valores que passam nos `CHECK`s (sem `INSERT IGNORE`, que esconderia a violação);
   - na mesma classe, dois helpers `protected`: um devolve o `external_id` de uma conta pelo id; o outro credita uma `CHECKING` por lançamento balanceado (`DEBIT PIX_CLEARING` / `CREDIT` conta, `PIX_RECEIPT`, `transactionId = 1`) via `PostingService`. Escolher nomes que não colidam com métodos das subclasses.

@@ -21,6 +21,7 @@ import java.util.UUID;
 import javax.sql.DataSource;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -73,7 +74,7 @@ class SchemaConstraintsIT extends MySqlIntegrationIT {
 				.locations("classpath:db/migration")
 				.load()
 				.migrate();
-		assertThat(result.migrationsExecuted).isEqualTo(3);
+		assertThat(result.migrationsExecuted).isEqualTo(6);
 
 		List<String> triggers = new ArrayList<>();
 		try (Connection connection = DriverManager.getConnection(url, "aetherpay", "aetherpay");
@@ -204,6 +205,109 @@ class SchemaConstraintsIT extends MySqlIntegrationIT {
 			assertThat(balance.creditUsedCents()).isEqualTo(60L);
 			assertThat(balance.creditReservedCents()).isEqualTo(40L);
 		}
+	}
+
+	@Test
+	void fkDeLedgerRejeitaTransactionInexistente() throws Exception {
+		long accountId = newAccount(AccountKind.CHECKING);
+		try (Connection connection = dataSource.getConnection()) {
+			assertRejected(connection,
+					"INSERT INTO ledger_entries (entry_uuid, posting_id, posting_key, transaction_id, "
+							+ "account_id, entry_type, operation_type, amount_cents, balance_after_cents, "
+							+ "description, leg_count) "
+							+ "VALUES ('" + UUID.randomUUID() + "', '" + UUID.randomUUID() + "', 'orphan:"
+							+ UUID.randomUUID() + "', 999999, " + accountId
+							+ ", 'DEBIT', 'PURCHASE_CAPTURE', 100, 0, 'orfao', 2)",
+					"fk_ledger_transaction");
+		}
+	}
+
+	@Test
+	void checksDeTransactionsRejeitamLinhasInvalidas() throws Exception {
+		long buyerId = newAccount(AccountKind.CHECKING);
+		long merchantId = newAccount(AccountKind.MERCHANT);
+		try (Connection connection = dataSource.getConnection()) {
+			assertRejected(connection,
+					insertTransactionSql(buyerId, merchantId, "CAPTURED", null, 0, 0, 0),
+					"ck_tx_amount");
+			assertRejected(connection,
+					insertTransactionSql(buyerId, merchantId, "CAPTURED", null, 100, 101, 0),
+					"ck_tx_captured");
+			assertRejected(connection,
+					insertTransactionSql(buyerId, merchantId, "CAPTURED", null, 100, 100, 101),
+					"ck_tx_refunded");
+			assertRejected(connection,
+					insertTransactionSql(buyerId, merchantId, "REJECTED", null, 100, 0, 0),
+					"ck_tx_rejection");
+			assertRejected(connection,
+					insertTransactionSql(buyerId, merchantId, "CAPTURED", "'INSUFFICIENT_FUNDS_OR_LIMIT'", 100, 100, 0),
+					"ck_tx_rejection");
+		}
+	}
+
+	@Test
+	void v6FalhaComLancamentoOrfaoSemCorrigirDados() throws Exception {
+		String db = "fly_v6_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+		try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+				Statement statement = root.createStatement()) {
+			statement.execute("CREATE DATABASE " + db + " CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
+			statement.execute("GRANT ALL PRIVILEGES ON " + db + ".* TO 'aetherpay'@'%'");
+		}
+		String url = MYSQL.getJdbcUrl().replace("/" + MYSQL.getDatabaseName(), "/" + db);
+		try {
+			var v5 = Flyway.configure()
+					.dataSource(url, "aetherpay", "aetherpay")
+					.locations("classpath:db/migration")
+					.target("5")
+					.load()
+					.migrate();
+			assertThat(v5.migrationsExecuted).isEqualTo(5);
+
+			String orphanKey = "orphan-" + UUID.randomUUID();
+			try (Connection connection = DriverManager.getConnection(url, "aetherpay", "aetherpay");
+					PreparedStatement ps = connection.prepareStatement(
+							"INSERT INTO ledger_entries (entry_uuid, posting_id, posting_key, transaction_id, "
+									+ "account_id, entry_type, operation_type, amount_cents, balance_after_cents, "
+									+ "description, leg_count) "
+									+ "VALUES (?, ?, ?, 999999, 1, 'DEBIT', 'PURCHASE_CAPTURE', 100, 0, 'orfao', 2)")) {
+				ps.setString(1, UUID.randomUUID().toString());
+				ps.setString(2, UUID.randomUUID().toString());
+				ps.setString(3, orphanKey);
+				ps.executeUpdate();
+			}
+
+			assertThatThrownBy(() -> Flyway.configure()
+					.dataSource(url, "aetherpay", "aetherpay")
+					.locations("classpath:db/migration")
+					.load()
+					.migrate())
+					.isInstanceOf(FlywayException.class);
+
+			try (Connection connection = DriverManager.getConnection(url, "aetherpay", "aetherpay");
+					PreparedStatement ps = connection.prepareStatement(
+							"SELECT COUNT(*) FROM ledger_entries WHERE posting_key = ?")) {
+				ps.setString(1, orphanKey);
+				try (ResultSet rs = ps.executeQuery()) {
+					assertThat(rs.next()).isTrue();
+					assertThat(rs.getInt(1)).isEqualTo(1);
+				}
+			}
+		} finally {
+			try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
+					Statement statement = root.createStatement()) {
+				statement.execute("DROP DATABASE IF EXISTS " + db);
+			}
+		}
+	}
+
+	private static String insertTransactionSql(long buyerId, long merchantId, String status, String rejectionCodeSql,
+			long amountCents, long capturedAmountCents, long refundedAmountCents) {
+		return "INSERT INTO transactions (transaction_uuid, idempotency_key, source_account_id, "
+				+ "target_account_id, payment_method, installments, status, rejection_code, "
+				+ "amount_cents, captured_amount_cents, refunded_amount_cents) VALUES ('"
+				+ UUID.randomUUID() + "', 'key-" + UUID.randomUUID() + "', " + buyerId + ", " + merchantId
+				+ ", 'DEBIT_CARD', 1, '" + status + "', " + rejectionCodeSql + ", " + amountCents + ", "
+				+ capturedAmountCents + ", " + refundedAmountCents + ")";
 	}
 
 	private static long insertRawAccount(Connection connection) throws SQLException {
