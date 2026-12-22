@@ -83,7 +83,7 @@
 
 ### Tests for User Story 1 (escrever primeiro; devem FALHAR)
 
-- [ ] T015 [US1] Criar `src/test/java/dev/pedrolucazx/aetherpay/payment/DebitPaymentIT.java` (estende `MySqlIntegrationIT`, `@AutoConfigureMockMvc`) e registrar o RED:
+- [X] T015 [US1] Criar `src/test/java/dev/pedrolucazx/aetherpay/payment/DebitPaymentIT.java` (estende `MySqlIntegrationIT`, `@AutoConfigureMockMvc`) e registrar o RED:
   - C2.2, segunda metade: saldo 2000, paga 2000 → `201` com o corpo de `specs/003-debit-payment/contracts/payments-http.md`, linha `CAPTURED` com `captured_amount_cents = 2000`, saldo 0 (US1-1, SC-001);
   - ledger: um único `posting_id` com duas pernas `PURCHASE_CAPTURE` de 2000, `DEBIT` em `CHECKING` e `CREDIT` em `ACQUIRER_CLEARING`, ligadas à transação, `posting_key` = `capture-<transaction_uuid>:debit` e `:credit` (US1-2, FR-003);
   - saldo do `MERCHANT` não muda (US1-3);
@@ -93,8 +93,8 @@
   - atomicidade (FR-004): com `transactional_outbox` renomeada durante o teste (`RENAME TABLE`, restaurada em `finally`) → `500 INTERNAL_ERROR`, sem transação, sem ledger e com saldo intacto;
   - datas (research D7): `TIMESTAMPDIFF(SECOND, created_at, captured_at)` entre −5 e 5, calculado **em SQL**. Trocar o fuso padrão da JVM para `Asia/Tokyo` em `@BeforeAll`, antes de o contexto abrir conexões, e restaurar em `@AfterAll`;
   - log (FR-023): com `OutputCaptureExtension`, a saída traz uuid e estado e não traz a chave nem o corpo.
-- [ ] T016 [US1] Criar `src/test/java/dev/pedrolucazx/aetherpay/payment/domain/TransactionTest.java` e registrar o RED: nasce `INITIATED`; captura leva a `CAPTURED` com `capturedAmountCents = amountCents` e `capturedAt`; capturar uma transação `REJECTED` ou já `CAPTURED` lança `IllegalStateException` e não altera o original.
-- [ ] T017 [US1] Criar `src/test/java/dev/pedrolucazx/aetherpay/payment/web/PaymentControllerWebTest.java` (`@WebMvcTest(PaymentController.class)`, `@MockitoBean PaymentService`), com as assinaturas mínimas de `PaymentController`, `PaymentService` e `PayCommand`, e registrar o RED:
+- [X] T016 [US1] Criar `src/test/java/dev/pedrolucazx/aetherpay/payment/domain/TransactionTest.java` e registrar o RED: nasce `INITIATED`; captura leva a `CAPTURED` com `capturedAmountCents = amountCents` e `capturedAt`; capturar uma transação `REJECTED` ou já `CAPTURED` lança `IllegalStateException` e não altera o original.
+- [X] T017 [US1] Criar `src/test/java/dev/pedrolucazx/aetherpay/payment/web/PaymentControllerWebTest.java` (`@WebMvcTest(PaymentController.class)`, `@MockitoBean PaymentService`), com as assinaturas mínimas de `PaymentController`, `PaymentService` e `PayCommand`, e registrar o RED:
   - `201` com o corpo do contrato, sem `Location`; `installments` ausente equivale a `1`;
   - `400 VALIDATION_ERROR`, sem chamar o serviço: header ausente, vazio, com espaço, com caractere não ASCII e com 129 caracteres; `amountCents` nulo, zero, negativo e decimal; conta ausente; meio ausente, `PIX`, `CREDIT_CARD` e desconhecido; `installments: 2`; JSON malformado;
   - chave com 1 e com 128 caracteres é aceita;
@@ -104,27 +104,27 @@
 
 ### Implementation for User Story 1
 
-- [ ] T018 [US1] Implementar `src/main/java/dev/pedrolucazx/aetherpay/payment/domain/Transaction.java`: record imutável com as colunas usadas no débito (`id` nulo antes do `INSERT`), criação em `INITIATED`, `capture(LocalDateTime capturedAt)` e um único método privado de mudança de estado que consulta `canTransitionTo`. Deixa T016 verde.
-- [ ] T019 [US1] Criar `src/main/java/dev/pedrolucazx/aetherpay/payment/repository/TransactionMapper.java` e `src/main/resources/mappers/payment/TransactionMapper.xml`: `insert(Transaction)` e `findByIdempotencyKey(String)`, com `resultMap` explícito e sem JOIN em tabela de `accounting`. O id gerado vem da releitura, não de `useGeneratedKeys` (o record é imutável). Acrescentar `@MockitoBean TransactionMapper` em `src/test/java/dev/pedrolucazx/aetherpay/AetherpayApplicationTests.java`.
-- [ ] T020 [P] [US1] Implementar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/PayCommand.java`: record cujo construtor compacto valida e lança `PaymentException(VALIDATION_ERROR)`. Regras: `Idempotency-Key` "obrigatória, `[\x21-\x7E]{1,128}`"; `buyerAccountId` e `merchantAccountId` obrigatórios (o formato é validado por `accounting`); `amountCents` "obrigatório, inteiro `> 0`"; `paymentMethod` "obrigatório, `DEBIT_CARD`"; `installments` "ausente ou `1`", normalizado para `1`. A validação fica aqui para o controller recusar a entrada antes do serviço.
-- [ ] T021 [P] [US1] Criar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/PaymentCapturedEvent.java`: record com os campos de `specs/003-debit-payment/contracts/payment-captured-event.md`; `capturedAt` é `Instant`, obtido da linha relida com `toInstant(ZoneOffset.UTC)`.
-- [ ] T022 [US1] Implementar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/DebitCaptureService.java` (`execute`, `@Transactional`, bean próprio). Recebe o `PayCommand` (os `external_id` do evento) e os ids internos. Ordem obrigatória:
+- [X] T018 [US1] Implementar `src/main/java/dev/pedrolucazx/aetherpay/payment/domain/Transaction.java`: record imutável com as colunas usadas no débito (`id` nulo antes do `INSERT`), criação em `INITIATED`, `capture(LocalDateTime capturedAt)` e um único método privado de mudança de estado que consulta `canTransitionTo`. Deixa T016 verde.
+- [X] T019 [US1] Criar `src/main/java/dev/pedrolucazx/aetherpay/payment/repository/TransactionMapper.java` e `src/main/resources/mappers/payment/TransactionMapper.xml`: `insert(Transaction)` e `findByIdempotencyKey(String)`, com `resultMap` explícito e sem JOIN em tabela de `accounting`. O id gerado vem da releitura, não de `useGeneratedKeys` (o record é imutável). Acrescentar `@MockitoBean TransactionMapper` em `src/test/java/dev/pedrolucazx/aetherpay/AetherpayApplicationTests.java`.
+- [X] T020 [P] [US1] Implementar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/PayCommand.java`: record cujo construtor compacto valida e lança `PaymentException(VALIDATION_ERROR)`. Regras: `Idempotency-Key` "obrigatória, `[\x21-\x7E]{1,128}`"; `buyerAccountId` e `merchantAccountId` obrigatórios (o formato é validado por `accounting`); `amountCents` "obrigatório, inteiro `> 0`"; `paymentMethod` "obrigatório, `DEBIT_CARD`"; `installments` "ausente ou `1`", normalizado para `1`. A validação fica aqui para o controller recusar a entrada antes do serviço.
+- [X] T021 [P] [US1] Criar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/PaymentCapturedEvent.java`: record com os campos de `specs/003-debit-payment/contracts/payment-captured-event.md`; `capturedAt` é `Instant`, obtido da linha relida com `toInstant(ZoneOffset.UTC)`.
+- [X] T022 [US1] Implementar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/DebitCaptureService.java` (`execute`, `@Transactional`, bean próprio). Recebe o `PayCommand` (os `external_id` do evento) e os ids internos. Ordem obrigatória:
   1. `PostingService.lockBalances([CHECKING, ACQUIRER_CLEARING])` é o **primeiro comando SQL**; os ids chegam prontos do `PaymentService`, inclusive o de `ACQUIRER_CLEARING`;
   2. cria a `Transaction` e captura no domínio, com `LocalDateTime.now(ZoneOffset.UTC)` truncado para segundos;
   3. `INSERT` já no estado final e releitura pela chave; linhas afetadas ≠ 1 ou linha não encontrada → `IllegalStateException`;
   4. `PostingService.post` com `eventId = capture-<transaction_uuid>`, descrição `Captura débito`, o id relido e as pernas `debit` e `credit` de `specs/003-debit-payment/contracts/accounting-port.md`;
   5. `OutboxService.append` com o mesmo `eventId`;
   6. devolve a linha relida. Sem I/O externo (FR-018).
-- [ ] T023 [US1] Implementar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/PaymentService.java`: `Transaction pay(PayCommand)`, **sem** `@Transactional`. Faz `findReference` do comprador e do lojista; ausente → `ACCOUNT_NOT_FOUND`; comprador que não é `CHECKING` ou lojista que não é `MERCHANT` → `VALIDATION_ERROR`; resolve `systemAccountId(ACQUIRER_CLEARING)`; chama `DebitCaptureService.execute`; depois do commit, loga só uuid e estado.
-- [ ] T024 [US1] Implementar `src/main/java/dev/pedrolucazx/aetherpay/payment/web/PaymentRequest.java`, `src/main/java/dev/pedrolucazx/aetherpay/payment/web/PaymentResponse.java` e `src/main/java/dev/pedrolucazx/aetherpay/payment/web/PaymentController.java`: `POST /payments`, header `Idempotency-Key` obrigatório, `amountCents` como `Long` e `installments` como `Integer`, `201` sem `Location`, `@Tag` e `@Operation` em português. O `external_id` das contas na resposta vem do pedido.
-- [ ] T025 [US1] Implementar `src/main/java/dev/pedrolucazx/aetherpay/payment/web/PaymentExceptionHandler.java`: `@RestControllerAdvice(assignableTypes = PaymentController.class)` com `@Order(Ordered.HIGHEST_PRECEDENCE)`. Deixa T015 e T017 verdes:
+- [X] T023 [US1] Implementar `src/main/java/dev/pedrolucazx/aetherpay/payment/service/PaymentService.java`: `Transaction pay(PayCommand)`, **sem** `@Transactional`. Faz `findReference` do comprador e do lojista; ausente → `ACCOUNT_NOT_FOUND`; comprador que não é `CHECKING` ou lojista que não é `MERCHANT` → `VALIDATION_ERROR`; resolve `systemAccountId(ACQUIRER_CLEARING)`; chama `DebitCaptureService.execute`; depois do commit, loga só uuid e estado.
+- [X] T024 [US1] Implementar `src/main/java/dev/pedrolucazx/aetherpay/payment/web/PaymentRequest.java`, `src/main/java/dev/pedrolucazx/aetherpay/payment/web/PaymentResponse.java` e `src/main/java/dev/pedrolucazx/aetherpay/payment/web/PaymentController.java`: `POST /payments`, header `Idempotency-Key` obrigatório, `amountCents` como `Long` e `installments` como `Integer`, `201` sem `Location`, `@Tag` e `@Operation` em português. O `external_id` das contas na resposta vem do pedido.
+- [X] T025 [US1] Implementar `src/main/java/dev/pedrolucazx/aetherpay/payment/web/PaymentExceptionHandler.java`: `@RestControllerAdvice(assignableTypes = PaymentController.class)` com `@Order(Ordered.HIGHEST_PRECEDENCE)`. Deixa T015 e T017 verdes:
   - `PaymentException` → status por código (`400`, `404`, `409`, `422`, `503`, `500`), com `title` e `detail` fixos por código;
   - header ausente e corpo ilegível → `400 VALIDATION_ERROR`;
   - `503` se a exceção ou alguma causa for `TransientDataAccessException`, `RecoverableDataAccessException`, `DataAccessResourceFailureException` ou `CannotCreateTransactionException`. Percorrer as causas é necessário: fora de transação, o MyBatis embrulha a falha de conexão em `MyBatisSystemException`;
   - demais `DataAccessException`, `TransactionException` e `IllegalStateException` → `500`;
   - logar a falha técnica com a causa, **exceto** `DuplicateKeyException`: dela, só a classe, sem mensagem nem causa (FR-023);
   - sem handler de `Exception`, e sem tratar `AccountingException` (A3; o advice de `accounting` a traduz).
-- [ ] T026 [US1] Rodar `./mvnw verify` e gravar RED/GREEN de T015–T017 em `specs/003-debit-payment/review.md`.
+- [X] T026 [US1] Rodar `./mvnw verify` e gravar RED/GREEN de T015–T017 em `specs/003-debit-payment/review.md`.
 
 **Checkpoint**: captura funciona de ponta a ponta.
 

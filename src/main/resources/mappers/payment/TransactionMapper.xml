@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="dev.pedrolucazx.aetherpay.payment.repository.TransactionMapper">
+
+	<resultMap id="transactionMap" type="dev.pedrolucazx.aetherpay.payment.domain.Transaction">
+		<constructor>
+			<arg column="id" javaType="java.lang.Long"/>
+			<arg column="transaction_uuid" javaType="java.lang.String"/>
+			<arg column="idempotency_key" javaType="java.lang.String"/>
+			<arg column="source_account_id" javaType="_long"/>
+			<arg column="target_account_id" javaType="_long"/>
+			<arg column="payment_method" javaType="dev.pedrolucazx.aetherpay.payment.domain.PaymentMethod"/>
+			<arg column="installments" javaType="_int"/>
+			<arg column="status" javaType="dev.pedrolucazx.aetherpay.payment.domain.TransactionStatus"/>
+			<arg column="rejection_code" javaType="java.lang.String"/>
+			<arg column="amount_cents" javaType="_long"/>
+			<arg column="captured_amount_cents" javaType="_long"/>
+			<arg column="captured_at" javaType="java.time.LocalDateTime"/>
+		</constructor>
+	</resultMap>
+
+	<insert id="insert" parameterType="dev.pedrolucazx.aetherpay.payment.domain.Transaction">
+		INSERT INTO transactions (
+			transaction_uuid, idempotency_key, source_account_id, target_account_id,
+			payment_method, installments, status, rejection_code,
+			amount_cents, captured_amount_cents, captured_at
+		) VALUES (
+			#{transactionUuid}, #{idempotencyKey}, #{sourceAccountId}, #{targetAccountId},
+			#{paymentMethod}, #{installments}, #{status}, #{rejectionCode},
+			#{amountCents}, #{capturedAmountCents}, #{capturedAt}
+		)
+	</insert>
+
+	<select id="findByIdempotencyKey" resultMap="transactionMap">
+		SELECT id, transaction_uuid, idempotency_key, source_account_id, target_account_id,
+			payment_method, installments, status, rejection_code,
+			amount_cents, captured_amount_cents, captured_at
+		FROM transactions
+		WHERE idempotency_key = #{idempotencyKey}
+	</select>
+</mapper>

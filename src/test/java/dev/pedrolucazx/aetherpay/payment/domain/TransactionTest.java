@@ -1,0 +1,47 @@
+package dev.pedrolucazx.aetherpay.payment.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.LocalDateTime;
+
+import org.junit.jupiter.api.Test;
+
+class TransactionTest {
+	@Test
+	void nasceInitiatedECapturaLevaACapturedComValorEData() {
+		LocalDateTime capturedAt = LocalDateTime.of(2026, 12, 22, 12, 0, 0);
+		Transaction initiated = Transaction.initiate(
+				"tx-uuid-1", "key-1", 10L, 20L, PaymentMethod.DEBIT_CARD, 1, 2000L);
+
+		assertThat(initiated.status()).isEqualTo(TransactionStatus.INITIATED);
+		assertThat(initiated.capturedAmountCents()).isZero();
+		assertThat(initiated.capturedAt()).isNull();
+
+		Transaction captured = initiated.capture(capturedAt);
+
+		assertThat(captured.status()).isEqualTo(TransactionStatus.CAPTURED);
+		assertThat(captured.capturedAmountCents()).isEqualTo(2000L);
+		assertThat(captured.capturedAt()).isEqualTo(capturedAt);
+		assertThat(initiated.status()).isEqualTo(TransactionStatus.INITIATED);
+	}
+
+	@Test
+	void capturarTransacaoRejectedOuJaCapturedLancaIllegalStateException() {
+		LocalDateTime capturedAt = LocalDateTime.of(2026, 12, 22, 12, 0, 0);
+		Transaction rejected = new Transaction(
+				null, "tx-uuid-2", "key-2", 10L, 20L, PaymentMethod.DEBIT_CARD, 1,
+				TransactionStatus.REJECTED, "INSUFFICIENT_FUNDS_OR_LIMIT", 2000L, 0L, null);
+		Transaction captured = new Transaction(
+				null, "tx-uuid-3", "key-3", 10L, 20L, PaymentMethod.DEBIT_CARD, 1,
+				TransactionStatus.CAPTURED, null, 2000L, 2000L, capturedAt);
+
+		assertThatThrownBy(() -> rejected.capture(capturedAt))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(rejected.status()).isEqualTo(TransactionStatus.REJECTED);
+
+		assertThatThrownBy(() -> captured.capture(capturedAt.plusSeconds(1)))
+				.isInstanceOf(IllegalStateException.class);
+		assertThat(captured.capturedAt()).isEqualTo(capturedAt);
+	}
+}
