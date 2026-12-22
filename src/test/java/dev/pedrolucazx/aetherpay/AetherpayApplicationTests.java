@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import dev.pedrolucazx.aetherpay.accounting.repository.AccountMapper;
 import dev.pedrolucazx.aetherpay.accounting.repository.BalanceMapper;
 import dev.pedrolucazx.aetherpay.accounting.repository.LedgerMapper;
+import dev.pedrolucazx.aetherpay.infrastructure.repository.OutboxMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -30,6 +31,7 @@ class AetherpayApplicationTests {
 	@MockitoBean AccountMapper accountMapper;
 	@MockitoBean BalanceMapper balanceMapper;
 	@MockitoBean LedgerMapper ledgerMapper;
+	@MockitoBean OutboxMapper outboxMapper;
 
 	@Test
 	void contextLoads() {

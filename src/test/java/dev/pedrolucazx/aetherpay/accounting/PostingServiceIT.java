@@ -20,6 +20,7 @@ import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountKind;
@@ -522,5 +523,13 @@ class PostingServiceIT extends MySqlIntegrationIT {
 			}
 			return null;
 		})).isInstanceOf(org.springframework.transaction.UnexpectedRollbackException.class);
+	}
+
+	@Test
+	void lockBalancesForaDeTransacaoLancaIllegalTransactionStateException() {
+		long checking = newAccount(AccountKind.CHECKING);
+
+		assertThatThrownBy(() -> postingService.lockBalances(List.of(checking)))
+				.isInstanceOf(IllegalTransactionStateException.class);
 	}
 }

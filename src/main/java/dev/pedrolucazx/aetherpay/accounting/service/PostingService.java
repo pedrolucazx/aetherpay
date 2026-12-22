@@ -1,6 +1,7 @@
 package dev.pedrolucazx.aetherpay.accounting.service;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -13,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountingException;
@@ -130,6 +132,34 @@ public class PostingService {
 		}
 
 		return new PostingResult(postingId, false, appliedLegs);
+	}
+
+	@Transactional(propagation = Propagation.MANDATORY)
+	public List<BalanceView> lockBalances(Collection<Long> accountIds) {
+		if (accountIds == null || accountIds.isEmpty()) {
+			return List.of();
+		}
+		List<Long> sortedIds = accountIds.stream().distinct().sorted().toList();
+		List<Balance> locked = balanceMapper.lockBalancesForUpdate(sortedIds);
+		if (locked.size() != sortedIds.size()) {
+			log.error("Registro de saldo ausente para as contas {}", sortedIds);
+			throw new IllegalStateException("Registro de saldo ausente para as contas " + sortedIds);
+		}
+		Map<Long, Balance> byId = new HashMap<>();
+		for (Balance balance : locked) {
+			byId.put(balance.accountId(), balance);
+		}
+		List<BalanceView> views = new ArrayList<>(sortedIds.size());
+		for (Long accountId : sortedIds) {
+			Balance balance = byId.get(accountId);
+			if (balance == null) {
+				log.error("Registro de saldo ausente para as contas {}", sortedIds);
+				throw new IllegalStateException("Registro de saldo ausente para as contas " + sortedIds);
+			}
+			views.add(new BalanceView(balance.accountId(), balance.availableCents(), balance.creditLimitCents(),
+					balance.creditUsedCents(), balance.creditReservedCents()));
+		}
+		return views;
 	}
 
 	private PostingResult resolveExisting(Posting posting, PostingCommand command, Throwable cause,
