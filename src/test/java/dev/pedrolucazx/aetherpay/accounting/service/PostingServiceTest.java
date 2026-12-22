@@ -322,4 +322,29 @@ class PostingServiceTest {
 				.satisfies(ex -> assertCode(ex, ErrorCode.POSTING_KEY_CONFLICT));
 		verify(ledgerMapper, never()).insertEntries(anyList());
 	}
+
+	@Test
+	void lockBalancesOrdenaEDeduplicaIdsERetornaNaMesmaOrdem() {
+		when(balanceMapper.lockBalancesForUpdate(List.of(1L, 2L, 5L))).thenReturn(List.of(
+				new Balance(1L, 100L, 0L, 0L, 0L, 0L),
+				new Balance(2L, 0L, 500L, 200L, 50L, 1L),
+				new Balance(5L, 300L, 0L, 0L, 0L, 2L)));
+
+		List<BalanceView> result = service.lockBalances(List.of(5L, 2L, 5L, 1L));
+
+		verify(balanceMapper).lockBalancesForUpdate(List.of(1L, 2L, 5L));
+		assertThat(result).containsExactly(
+				new BalanceView(1L, 100L, 0L, 0L, 0L),
+				new BalanceView(2L, 0L, 500L, 200L, 50L),
+				new BalanceView(5L, 300L, 0L, 0L, 0L));
+	}
+
+	@Test
+	void lockBalancesComSaldoAusenteLancaIllegalStateException() {
+		when(balanceMapper.lockBalancesForUpdate(List.of(1L, 2L))).thenReturn(List.of(balance(1L, 100L)));
+
+		assertThatThrownBy(() -> service.lockBalances(List.of(2L, 1L)))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("Registro de saldo ausente");
+	}
 }

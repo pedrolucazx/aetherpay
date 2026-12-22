@@ -294,7 +294,7 @@ Formato: contexto → decisão → alternativas → consequências. Decisão nov
 
 ## ADR 034 — Regras do ledger na Onda 1: saldo negativo, conta bloqueada, append-only e idempotência sem deadlock
 
-- **Data:** 2026-12-19 · **Status:** aceita · **Origem:** review-plan da feature `specs/002-accounting-ledger` (Conflicts #1, #5, #6, #7 e achado E1 do analyze)
+- **Data:** 2026-12-19 · **Status:** aceita (registro da recusa em transação própria revisado pelo ADR 035) · **Origem:** review-plan da feature `specs/002-accounting-ledger` (Conflicts #1, #5, #6, #7 e achado E1 do analyze)
 - **Contexto:** o plano do módulo `accounting` expôs uma contradição na spec, lacunas que a spec delegou ao plano e um deadlock na estratégia de idempotência.
 - **Decisão:**
   - **Saldo negativo em `MERCHANT`:** permitido por `CHARGEBACK_CLAWBACK`, `CHARGEBACK_FEE` e `REFUND`. A §4.4 já debitava a taxa de 1500 podendo negativar; a §4.0 foi corrigida para bater. `SYSTEM` continua podendo negativar sempre.
@@ -306,6 +306,21 @@ Formato: contexto → decisão → alternativas → consequências. Decisão nov
   - **HTTP:** `{id}` nas rotas de conta é o `external_id`; o `BIGINT` interno não sai pela API. O advice de accounting é global (ADR 033) e traduz 405/415 também.
 - **Alternativas:** isolamento READ COMMITTED no datasource inteiro (descartada: decisão de projeto todo, e o chamador da porta controla a transação); shared kernel liberando A3 para os enums (descartada: abre exceção na fronteira para evitar 4 enums); conta bloqueada recusando tudo (descartada: impede estorno e clawback).
 - **Consequências:** spec §3 (ledger sem FK + triggers) e §4.0 (`CHARGEBACK_FEE`) atualizadas. Teste de concorrência obrigatório com contas disjuntas e chaves novas em ledger quase vazio. Cobertura adicional do T042: replay após saldo/status mudarem, subset de 4 pernas, snapshot REPEATABLE READ antigo, timeout de lock, divergência concorrente de payloads, classificação de constraint, anomalias internas e Flyway não-root. `ledger_entries.leg_count SMALLINT NOT NULL CHECK (leg_count >= 2)` (spec §3). Erro de negócio da porta = transação do chamador rollback-only (teste de caracterização `PostingServiceIT.erroDeNegocioMarcaTransacaoDoChamadorComoRollbackOnly`); replay visível só com lock de registro e sem bloquear insert novo, provado por `PostingReplayLockIT`.
+
+## ADR 035 — Pagamento no débito: recusa na mesma transação, idempotência até a Onda 2 e escrita do outbox
+
+- **Data:** 2026-12-22 · **Status:** aceita · **Origem:** review-plan da feature `specs/003-debit-payment` (issue #3, Conflicts 1 a 6) · **Revisa:** ADR 034 (registro da recusa em transação própria)
+- **Contexto:** é a primeira feature que grava transação, ledger e evento juntos. Os documentos divergiam sobre onde gravar a recusa e não definiam a idempotência antes do filtro da Onda 2, o dono da escrita no outbox nem a resposta para falha técnica.
+- **Decisão:**
+  - **Recusa na mesma transação:** trava os saldos em ordem de `account_id`, decide no domínio sob o lock e grava a transação já em `CAPTURED` ou `REJECTED`. A recusa faz commit normal e é valor de retorno, não exceção. Isso substitui a orientação do ADR 034 de registrar a recusa em transação própria. Regra para #4 e #5: travar o saldo antes do `INSERT` em `transactions` e não desfazer a transação por regra de negócio depois dele.
+  - **Idempotência:** header `Idempotency-Key` com `UNIQUE` em `transactions.idempotency_key`, sem Redis nem `idempotency_records` até a #6. Mesmo conteúdo devolve o resultado original; conteúdo diferente devolve `409`. A chave só é consumida quando uma transação é gravada; depois de `400`, `404` ou falha técnica sem commit, continua livre.
+  - **Erros:** advice em `payment/web`, restrito ao controller do módulo e com `@Order` explícito à frente do advice global de `accounting`. Um advice global em `infrastructure/` violaria a A5 (mesmo caminho do ADR 033).
+  - **Outbox:** tabela, mapper e serviço de escrita ficam em `infrastructure/`; os módulos chamam o serviço dentro da própria transação (`MANDATORY`).
+  - **Falha técnica:** `503 SERVICE_UNAVAILABLE` quando vale repetir com a mesma chave (lock, deadlock, conexão, inclusive queda no meio da transação ou no `COMMIT`); `500 INTERNAL_ERROR` no resto.
+  - **Banco:** quatro `CHECK`s em `transactions` (valor, capturado, estornado, motivo da recusa) e índice para a FK do ledger, além do DDL original da spec §3.
+  - **Conta não ativa:** comprador ou lojista `BLOCKED`/`SUSPENDED` recusa a venda (`REJECTED`, `ACCOUNT_NOT_ACTIVE`). O status prevalece sobre o saldo. A regra do ADR 034 sobre pernas do ledger não muda.
+- **Alternativas:** recusa em transação própria com retry (descartada: o rollback solta a chave única e, com três requisições na mesma chave, houve deadlock no MySQL 8.0; research D1 da feature); antecipar o filtro da #6 (fora de escopo); mapper do outbox em `payment` (a #14 e os outros módulos teriam de mover ou duplicar).
+- **Consequências:** todo débito trava `ACQUIRER_CLEARING`, então as capturas são serializadas e parte pode virar `503` sob carga alta (medição na #17). Limites aceitos: a chave é global até existir cliente autenticado (Onda 2), então dois clientes com a mesma chave colidem; a repetição lê a linha gravada, então a #7 e a #10 terão de preservar a resposta original quando o estado mudar depois. O evento fica `PENDING` até a #14.
 
 ## Pendentes
 

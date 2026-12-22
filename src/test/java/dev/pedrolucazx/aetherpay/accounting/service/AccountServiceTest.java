@@ -8,7 +8,10 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
@@ -171,5 +174,44 @@ class AccountServiceTest {
 		assertThatThrownBy(() -> service.get("ext-1"))
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessageContaining("Registro de saldo ausente");
+	}
+
+	@Test
+	void findReferenceDeContaAtivaRetornaIdTipoEActiveTrue() {
+		when(accountMapper.findByExternalId("ext-1")).thenReturn(existing("ext-1", "owner-1"));
+
+		Optional<AccountReference> ref = service.findReference("ext-1");
+
+		assertThat(ref).contains(new AccountReference(10L, AccountKind.CHECKING, true));
+	}
+
+	@Test
+	void findReferenceDeContaBlockedOuSuspendedRetornaActiveFalse() {
+		when(accountMapper.findByExternalId("blk-1")).thenReturn(new Account(
+				11L, "blk-1", "owner-1", dev.pedrolucazx.aetherpay.accounting.domain.AccountKind.CHECKING,
+				null, AccountStatus.BLOCKED, null, null));
+		when(accountMapper.findByExternalId("sus-1")).thenReturn(new Account(
+				12L, "sus-1", "owner-1", dev.pedrolucazx.aetherpay.accounting.domain.AccountKind.MERCHANT,
+				null, AccountStatus.SUSPENDED, null, null));
+
+		assertThat(service.findReference("blk-1")).contains(new AccountReference(11L, AccountKind.CHECKING, false));
+		assertThat(service.findReference("sus-1")).contains(new AccountReference(12L, AccountKind.MERCHANT, false));
+	}
+
+	@Test
+	void findReferenceDeContaInexistenteRetornaEmpty() {
+		when(accountMapper.findByExternalId("missing-1")).thenReturn(null);
+
+		assertThat(service.findReference("missing-1")).isEmpty();
+	}
+
+	@Test
+	void findReferenceComExternalIdInvalidoLancaValidationError() {
+		for (String invalid : new String[] { null, "", "com espaco", "..", "." }) {
+			assertThatThrownBy(() -> service.findReference(invalid))
+					.isInstanceOfSatisfying(AccountingException.class,
+							ex -> assertThat(ex.code()).isEqualTo(ErrorCode.VALIDATION_ERROR));
+		}
+		verifyNoInteractions(accountMapper);
 	}
 }

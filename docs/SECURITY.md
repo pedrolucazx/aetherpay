@@ -32,11 +32,13 @@ Regras inegociáveis 1–8 do `AGENTS.md`. Ataque relevante aqui é replay e cor
 ## Logs
 
 Logar: id da transação, transição de estado, código de erro, eventos de outbox/DLQ.
-Nunca logar: segredos, payload fiscal completo, `metadata_json` inteiro.
+Nunca logar: segredos, chave de idempotência (nem mensagem de `DuplicateKeyException`, que traz o valor da chave — FR-023), corpo completo da requisição, payload fiscal completo, `metadata_json` inteiro.
 
 ## Autenticação
 
-Não especificada nos requisitos (atores são simulados). Na Onda 1 os endpoints de `accounting` (`/accounts`, `/accounts/{id}`, `/accounts/{id}/ledger`) não exigem credencial. OAuth2 `client_credentials` (Keycloak) para os clientes da API entra na Onda 2 (ADR 031), junto do filtro HTTP de idempotência; até lá a API não deve ser exposta publicamente sem proteção de rede.
+Não especificada nos requisitos (atores são simulados). Na Onda 1 os endpoints de `accounting` (`/accounts`, `/accounts/{id}`, `/accounts/{id}/ledger`) e `payment` (`POST /payments`) não exigem credencial. OAuth2 `client_credentials` (Keycloak) para os clientes da API entra na Onda 2 (ADR 031), junto do filtro HTTP de idempotência; até lá a API não deve ser exposta publicamente sem proteção de rede.
+
+Limites aceitos até a autenticação existir (ADR 035): a `Idempotency-Key` é global e não expira, então dois clientes com a mesma chave colidem (usar UUID); e todo débito trava `ACQUIRER_CLEARING`, então um cliente pode atrasar os demais.
 
 ## Checklist por PR
 

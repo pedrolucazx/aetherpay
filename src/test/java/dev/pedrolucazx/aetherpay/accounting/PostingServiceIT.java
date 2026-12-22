@@ -20,6 +20,8 @@ import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountKind;
@@ -68,6 +70,22 @@ class PostingServiceIT extends MySqlIntegrationIT {
 	private static void assertCode(Throwable ex, ErrorCode code) {
 		assertThat(ex).isInstanceOfSatisfying(AccountingException.class,
 				e -> assertThat(e.code()).isEqualTo(code));
+	}
+
+	@Test
+	void transactionIdInexistenteFalhaPelaFkSemAlterarSaldoNemLedger() {
+		long checking = fundedChecking(1000);
+		long clearing = systemAccountId(SystemCode.PIX_CLEARING);
+		long clearingBefore = available(clearing);
+		PostingCommand orphan = new PostingCommand(eventId(), "transação inexistente", Long.MAX_VALUE, null, List.of(
+				new PostingCommand.Leg("d", clearing, EntryType.DEBIT, 500, OperationType.PIX_RECEIPT),
+				new PostingCommand.Leg("c", checking, EntryType.CREDIT, 500, OperationType.PIX_RECEIPT)));
+
+		assertThatThrownBy(() -> postingService.post(orphan)).isInstanceOf(DataIntegrityViolationException.class);
+
+		assertThat(available(checking)).isEqualTo(1000);
+		assertThat(available(clearing)).isEqualTo(clearingBefore);
+		assertThat(ledgerMapper.findPage(checking, 100, 0)).hasSize(1);
 	}
 
 	@Test
@@ -522,5 +540,13 @@ class PostingServiceIT extends MySqlIntegrationIT {
 			}
 			return null;
 		})).isInstanceOf(org.springframework.transaction.UnexpectedRollbackException.class);
+	}
+
+	@Test
+	void lockBalancesForaDeTransacaoLancaIllegalTransactionStateException() {
+		long checking = newAccount(AccountKind.CHECKING);
+
+		assertThatThrownBy(() -> postingService.lockBalances(List.of(checking)))
+				.isInstanceOf(IllegalTransactionStateException.class);
 	}
 }

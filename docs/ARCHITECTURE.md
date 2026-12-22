@@ -2,16 +2,14 @@
 
 Alvo definido em `requirements/03-spec.md` §5. Esta página resume o alvo e registra o estado atual.
 
-## Estado atual (2026-12-19)
+## Estado atual (2026-12-22)
 
-Spring Boot 4.2.0 Web MVC, Java 21, pacote raiz `dev.pedrolucazx.aetherpay`. `infrastructure/` mantém `GET /health` (`web/`) e o serviço correspondente (`service/`). O módulo `accounting` está implementado:
+Spring Boot 4.2.0 Web MVC, Java 21, pacote raiz `dev.pedrolucazx.aetherpay`. `infrastructure/` mantém `GET /health` (`web/`, `service/`) e a escrita síncrona em `transactional_outbox` (`OutboxService` / `OutboxMapper`, ADR 035). Os módulos `accounting` e `payment` (débito) estão implementados:
 
-- `domain/`: `Account`, `Balance`, `Posting`, `LedgerEntry` e enums; Java puro, sem framework.
-- `repository/`: mappers MyBatis com SQL explícito (`AccountMapper`, `BalanceMapper`, `LedgerMapper`) e `resources/mappers/accounting/*.xml`.
-- `service/`: `PostingService` (ledger de partidas dobradas, idempotente por `posting_key`, locks na ordem `account_id ASC`) e `AccountService` (abertura idempotente, consulta e extrato paginado). Superfície pública em `service/` inclui `PostingCommand`/`PostingResult`, `CreateAccountCommand`/`AccountView`, `LedgerPage`/`LedgerEntryView` e os espelhos dos enums, com teste de paridade (`EnumParityTest`, ADR 034).
-- `web/`: `AccountController` (`POST /accounts`, `GET /accounts/{id}`, `GET /accounts/{id}/ledger`) e `AccountExceptionHandler` (`@RestControllerAdvice` sem escopo de controller, Problem Details + `code`, ADR 033). O advice trata 405/415 (resolvidos sem `HandlerMethod`) e `AccountingException` lançada via porta pública por controllers de outros módulos; `infrastructure/` segue sem importar módulos (ArchUnit A5).
+- `accounting/`: `domain/` (`Account`, `Balance`, `Posting`, `LedgerEntry` e enums; Java puro), `repository/` (`AccountMapper`, `BalanceMapper`, `LedgerMapper`), `service/` (`PostingService` com `post` e `lockBalances`, `AccountService` com `create`, `get`, `ledger`, `balance`, `systemAccountId` e `findReference`, mais `AccountReference` e espelhos com `EnumParityTest`, ADR 034) e `web/` (`AccountController` e `AccountExceptionHandler` global, ADR 033).
+- `payment/`: `domain/` (`Transaction`, `TransactionStatus`, `PaymentMethod`, `PaymentException`, `PaymentRejectedException`, `PaymentErrorCode`; Java puro), `repository/` (`TransactionMapper`), `service/` (`PaymentService` sem `@Transactional`, `DebitCaptureService` `@Transactional`, `PayCommand`, `PaymentCapturedEvent`) e `web/` (`PaymentController` em `POST /payments` e `PaymentExceptionHandler` restrito ao controller com `@Order(Ordered.HIGHEST_PRECEDENCE)`). Idempotência do débito usa o `UNIQUE` de `transactions.idempotency_key` até o filtro da Onda 2 (ADR 035); eventos de captura ficam `PENDING` no outbox até a #14.
 
-Flyway aplica `V1` (schema), `V2` (triggers append-only em `ledger_entries`) e `V3` (seed das 5 contas `SYSTEM`) no MySQL. Fronteiras travadas por ArchUnit (`ArchitectureRulesTest` A1–A6). Redis e Kafka seguem sem uso no código; `compose.yaml` sobe MySQL, Redis e Kafka (perfis `dev`/`test`/`chaos`, mesmos três serviços).
+Flyway aplica `V1` (schema accounting), `V2` (triggers append-only em `ledger_entries`), `V3` (seed das 5 contas `SYSTEM`), `V4` (`transactions` com 4 `CHECK`s), `V5` (`transactional_outbox`) e `V6` (`fk_ledger_transaction`) no MySQL. Fronteiras travadas por ArchUnit (`ArchitectureRulesTest` A1–A6). Redis e Kafka seguem sem uso no código; `compose.yaml` sobe MySQL, Redis e Kafka (perfis `dev`/`test`/`chaos`, mesmos três serviços).
 
 ## Alvo
 
@@ -39,7 +37,7 @@ Pacote raiz `dev.pedrolucazx.aetherpay` (ADR 021). Três pilares trabalham junto
 | Núcleo | `<módulo>/domain/` | Java puro: entidades, Value Objects, estados, regras |
 | Casos de uso | `<módulo>/service/` | Coordenação, `@Transactional`, lock ordenado `account_id ASC` |
 | Adaptadores | `<módulo>/web/`, `repository/`, `kafka/` | Entrada (controller, consumer) e saída (mapper MyBatis, produtor); `web/` e `kafka/` só existem quando o módulo expõe endpoint ou consome evento |
-| Drivers/frameworks | `infrastructure/` + libs | Só o transversal: `/health` (`infrastructure/web/`), filtro de idempotência, `@RestControllerAdvice` global, `OutboxPublisherJob`, configs MyBatis/Redis/Kafka |
+| Drivers/frameworks | `infrastructure/` + libs | Só o transversal: `/health` (`infrastructure/web/`), filtro de idempotência, `@RestControllerAdvice` global quando aplicável (ou por módulo, ADR 033/035), escrita (`OutboxService`, ADR 035) e publicação (`OutboxPublisherJob`) do outbox, configs MyBatis/Redis/Kafka |
 
 **Fluxo de execução em runtime** (borda → núcleo → borda):
 
@@ -69,7 +67,7 @@ web/, kafka/  →  service/  →  repository/  →  domain/
 
 ## Fluxo de autorização (síncrono)
 
-1. Requisição com chave de idempotência → filtro consulta Redis/MySQL (`idempotency_records`); repetição devolve a resposta gravada.
+1. Requisição com chave de idempotência → filtro consulta Redis/MySQL (`idempotency_records`, Onda 2); até lá, `POST /payments` usa `UNIQUE` em `transactions.idempotency_key` (ADR 035) e repetição devolve o resultado gravado.
 2. Abre transação de banco curta:
    - `SELECT ... FOR UPDATE` nas contas, em ordem `account_id ASC`
    - calcula capacidade por meio (spec §4.1: crédito = limite − usado − reservado; débito = saldo; Pix não verifica) → insuficiente = `422 INSUFFICIENT_FUNDS_OR_LIMIT`

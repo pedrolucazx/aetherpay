@@ -1,0 +1,11 @@
+package dev.pedrolucazx.aetherpay.payment.domain;
+
+public enum PaymentErrorCode {
+	VALIDATION_ERROR,
+	ACCOUNT_NOT_FOUND,
+	INSUFFICIENT_FUNDS_OR_LIMIT,
+	ACCOUNT_NOT_ACTIVE,
+	IDEMPOTENCY_KEY_CONFLICT,
+	SERVICE_UNAVAILABLE,
+	INTERNAL_ERROR
+}

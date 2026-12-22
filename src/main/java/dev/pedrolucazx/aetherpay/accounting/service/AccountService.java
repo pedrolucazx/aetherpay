@@ -2,6 +2,7 @@ package dev.pedrolucazx.aetherpay.accounting.service;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import dev.pedrolucazx.aetherpay.accounting.domain.Account;
+import dev.pedrolucazx.aetherpay.accounting.domain.AccountStatus;
 import dev.pedrolucazx.aetherpay.accounting.domain.AccountingException;
 import dev.pedrolucazx.aetherpay.accounting.domain.Balance;
 import dev.pedrolucazx.aetherpay.accounting.domain.ErrorCode;
@@ -132,6 +134,19 @@ public class AccountService {
 			throw new IllegalStateException("Registro de saldo ausente para conta " + account.id());
 		}
 		return toView(account, balance, false);
+	}
+
+	@Transactional(readOnly = true)
+	public Optional<AccountReference> findReference(String externalId) {
+		Account.requireValidExternalId(externalId);
+		Account account = accountMapper.findByExternalId(externalId);
+		if (account == null) {
+			return Optional.empty();
+		}
+		return Optional.of(new AccountReference(
+				account.id(),
+				AccountKind.valueOf(account.kind().name()),
+				account.status() == AccountStatus.ACTIVE));
 	}
 
 	@Transactional(readOnly = true)
