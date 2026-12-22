@@ -64,3 +64,7 @@ Seis revisões sobre `06f8fbe`, nenhuma pelo modelo que escreveu o código (Gemi
 `./mvnw verify` depois das correções: Surefire 232, Failsafe 82, 0 falhas. As mutações foram desfeitas e o diff conferido como idêntico.
 
 Avisos para outras issues: #4 precisa de idempotência própria em captura e cancelamento; #7 deve travar saldos antes da linha de `transactions`; #14 não pode segurar gap lock na faixa `PENDING`. `POST /accounts` tem o mesmo comportamento de `Accept` incompatível (sem efeito financeiro), fora do escopo. A URL JDBC não define `socketTimeout`.
+
+**Revisão das correções** (`06f8fbe..d0d8969`, escritas pelo Claude): Kimi K3.1 Pro, aprovado, sem achados. Limite: o teste com `KILL` derruba a conexão durante a espera do lock; a queda exatamente no `COMMIT` só foi verificada por leitura e no teste web com a exceção simulada.
+
+**Converge** (`d0d8969`): convergido, FR-001 a FR-023 e SC-001 a SC-006 atendidos. Ressalva para o T050: o `406` sai sem `code`, exceção ao FR-010 documentada no contrato.
