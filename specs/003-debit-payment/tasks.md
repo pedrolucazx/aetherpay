@@ -219,7 +219,7 @@ O lock existe desde a US1, então estes testes são de **caracterização** e a 
 - [X] T046 [P] Atualizar `docs/SECURITY.md`: `POST /payments` sem credencial até a Onda 2, com a condição de não expor a API publicamente, e a regra de não logar a chave de idempotência.
 - [X] T047 Rodar `./mvnw verify` completo. Conferir que o `pom.xml` não mudou e que nenhum arquivo fora do escopo foi alterado. Se falhar duas vezes no mesmo ponto, acionar o consult gate.
 - [X] T048 Executar a verificação manual de `specs/003-debit-payment/quickstart.md` §4 e registrar o resultado em `specs/003-debit-payment/review.md`.
-- [X] T049 Reviews independentes, por agentes que não escreveram o código: `adr-compliance-checker`, `code-reviewer`, `security-review`, `database-optimizer`, `silent-failure-hunter` e `pr-test-analyzer`. Salvar os achados em `specs/003-debit-payment/review.md`, corrigir os procedentes e repetir T047.
+- [ ] T049 Reviews independentes, por agentes que não escreveram o código: `adr-compliance-checker`, `code-reviewer`, `security-review`, `database-optimizer`, `silent-failure-hunter` e `pr-test-analyzer`. Salvar os achados em `specs/003-debit-payment/review.md`, corrigir os procedentes e repetir T047.
 - [ ] T050 Consult ao tier forte e **revisão humana obrigatória** (risco Crítico), registrados em `specs/003-debit-payment/review.md`. Só depois disso, um único `git push`, e só com o pedido do desenvolvedor.
 
 ---
