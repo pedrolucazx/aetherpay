@@ -49,7 +49,7 @@
 - [x] CHK022 O conteúdo mínimo do evento de captura está nos requisitos e basta para os consumidores previstos no domínio (agenda, split e fiscal)? Hoje ele só existe no contrato. [Completeness, Spec §FR-019, 03-spec §5.4, Contract payment-captured-event]
 - [x] CHK023 O risco de expor um endpoint que movimenta dinheiro sem autenticação até a Onda 2 está aceito de forma explícita, com a condição de não expor a API publicamente? [Assumption, Spec §Assumptions, SECURITY §Autenticação]
 - [x] CHK024 Está especificado o que pode e o que não pode ir para o log de um pagamento, incluindo a chave de idempotência? Hoje isso só está no plano. [Gap, Plan §Constitution Check, SECURITY §Logs]
-- [ ] CHK025 A entrada de saldo, da qual depende demonstrar a captura pela API, está ligada a uma issue rastreável? [Dependency, Spec §FR-022]
+- [x] CHK025 A entrada de saldo, da qual depende demonstrar a captura pela API, está ligada a uma issue rastreável? [Dependency, Spec §FR-022]
 
 ## Notes
 
@@ -59,4 +59,4 @@
 - `checklists/requirements.md` has a separate built-in lifecycle maintained by `/speckit-specify` and `/speckit-clarify`
 - Add comments or findings inline
 - `03-spec` = `docs/requirements/03-spec.md`; `SECURITY` = `docs/SECURITY.md`; `Contract` = `contracts/` desta feature
-- Revisão de 2026-12-22: CHK001–CHK009, CHK011–CHK024 resolvidos no ADR 035 e na spec. CHK010 resolvido no FR-006 (omitir qual conta). CHK025 aberto e não bloqueia: falta criar a issue da entrada de saldo.
+- Revisão de 2026-12-22: CHK001–CHK009, CHK011–CHK024 resolvidos no ADR 035 e na spec. CHK010 resolvido no FR-006 (omitir qual conta). CHK025 resolvido: entrada de saldo na #30.

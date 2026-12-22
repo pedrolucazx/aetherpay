@@ -144,7 +144,7 @@ Dois pagamentos chegam ao mesmo tempo para a mesma conta e só há saldo para um
 
 **Preparação de saldo**
 
-- **FR-022**: A feature MUST NOT criar operação de entrada de saldo. Contas nascem com saldo zero; só os testes creditam `CHECKING`, por lançamento balanceado. A captura não é demonstrável só pela API até existir uma issue para a entrada de saldo.
+- **FR-022**: A feature MUST NOT criar operação de entrada de saldo. Contas nascem com saldo zero; só os testes creditam `CHECKING`, por lançamento balanceado. A captura não é demonstrável só pela API até a #30, que trata da entrada de saldo.
 
 ### Key Entities *(include if feature involves data)*
 
